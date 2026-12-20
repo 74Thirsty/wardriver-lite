@@ -415,8 +415,8 @@ def export_report(config, iface, networks, live):
         info = [
             ["Interface", str(iface or "—")],
             ["SSID", str(live.get("ssid") or "—")],
-            ["BSSID", str(live.get("bssid") or "—")],
-            ["MAC", str(live.get("mac") or "—")],
+            ["BSSID (access point MAC)", str(live.get("bssid") or "—")],
+            ["Adapter MAC (this device)", str(live.get("mac") or "—")],
             ["IP addresses", ips],
             ["Gateway", str(live.get("gateway") or "—")],
             ["Signal", (str(live.get("signal_dbm")) + " dBm") if live.get("signal_dbm") is not None else "—"],
@@ -427,10 +427,12 @@ def export_report(config, iface, networks, live):
             ["Known Wi-Fi keys", str(len(creds))],
             ["Handshake files", str(len(handshakes))],
         ]
-        t = Table(info, colWidths=[170, 500])
+        t = Table(info, colWidths=[190, 480])
         style_table(t, header=False)
         story.append(t)
-        story.append(Spacer(1, 10))
+        story.append(Spacer(1, 4))
+        story.append(Paragraph("BSSID is the MAC address of the connected access point. Adapter MAC is this computer's Wi-Fi interface.", styles["Normal"]))
+        story.append(Spacer(1, 8))
 
         story.append(Paragraph("Known / discovered networks", styles["Heading2"]))
         data = [["SSID", "BSSID", "Ch", "Freq", "Signal %", "Security", "Last seen"]]
@@ -526,8 +528,8 @@ def export_report(config, iface, networks, live):
 <table><tr><th>Field</th><th>Value</th></tr>
 <tr><td>Interface</td><td>{_html.escape(str(iface or "—"))}</td></tr>
 <tr><td>SSID</td><td>{_html.escape(str(live.get("ssid") or "—"))}</td></tr>
-<tr><td>BSSID</td><td>{_html.escape(str(live.get("bssid") or "—"))}</td></tr>
-<tr><td>MAC</td><td>{_html.escape(str(live.get("mac") or "—"))}</td></tr>
+<tr><td>BSSID (access point MAC)</td><td>{_html.escape(str(live.get("bssid") or "—"))}</td></tr>
+<tr><td>Adapter MAC (this device)</td><td>{_html.escape(str(live.get("mac") or "—"))}</td></tr>
 <tr><td>IP addresses</td><td>{_html.escape(ips)}</td></tr>
 <tr><td>Gateway</td><td>{_html.escape(str(live.get("gateway") or "—"))}</td></tr>
 <tr><td>Signal</td><td>{_html.escape(str(live.get("signal_dbm")) + (" dBm" if live.get("signal_dbm") is not None else ""))}</td></tr>

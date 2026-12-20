@@ -1,4 +1,4 @@
-# Wardriver Lite v0.0.5
+# Wardriver Lite v0.0.6
 
 <p align="center">
   <a href="https://postimg.cc/307NxHmk">
