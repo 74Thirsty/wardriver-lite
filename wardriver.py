@@ -264,6 +264,131 @@ def set_txpower(iface, mode, dbm=None):
     return False, msg
 
 
+def toggle_monitor_mode(iface):
+    """Toggle the interface between managed and monitor mode."""
+    if not iface:
+        return False, "No Wi-Fi interface."
+    if not shutil.which("iw"):
+        return False, "iw is not installed."
+    out, _, _ = run(["iw", "dev", iface, "info"])
+    mode = "monitor" if "type monitor" in out else "managed"
+    target = "managed" if mode == "monitor" else "monitor"
+    for cmd in (["ip", "link", "set", iface, "down"],
+                ["iw", "dev", iface, "set", "type", target],
+                ["ip", "link", "set", iface, "up"]):
+        full = cmd
+        if os.geteuid() != 0 and shutil.which("pkexec"):
+            full = ["pkexec"] + cmd
+        o, e, rc = run(full, timeout=20)
+        if rc != 0:
+            msg = (e or o or "Failed to change mode.").strip()
+            return False, msg
+    return True, f"{iface} set to {target} mode."
+
+
+def refresh_dns():
+    """Flush the local DNS cache."""
+    tried = []
+    for base in ("resolvectl", "systemd-resolve"):
+        if shutil.which(base):
+            cmd = [base, "flush-caches"] if base == "resolvectl" else [base, "--flush-caches"]
+            full = cmd
+            if os.geteuid() != 0 and shutil.which("pkexec"):
+                full = ["pkexec"] + cmd
+            o, e, rc = run(full, timeout=20)
+            tried.append((base, rc, (e or o).strip()))
+            if rc == 0:
+                return True, "DNS cache flushed."
+    if shutil.which("nmcli"):
+        o, e, rc = run(["nmcli", "general", "reload"], timeout=20)
+        if rc == 0:
+            return True, "NetworkManager reloaded."
+        tried.append(("nmcli", rc, (e or o).strip()))
+    msg = "; ".join(f"{n}: {m}" for n, _, m in tried) or "No DNS tool found."
+    return False, msg[:200]
+
+
+def ping_test():
+    """Ping a well-known address and return a short summary."""
+    if not shutil.which("ping"):
+        return False, "ping is not installed."
+    out, err, rc = run(["ping", "-c", "4", "-W", "2", "1.1.1.1"], timeout=20)
+    text = (out or err or "").strip()
+    for line in text.splitlines():
+        if "packets transmitted" in line or "received" in line:
+            return rc == 0, line.strip()
+    return rc == 0, (text.splitlines()[-1] if text else "No result.")[:120]
+
+
+def traceroute_test():
+    """Run a short traceroute and return a short summary."""
+    if shutil.which("traceroute"):
+        cmd = ["traceroute", "-m", "10", "-w", "2", "1.1.1.1"]
+    elif shutil.which("tracepath"):
+        cmd = ["tracepath", "-m", "10", "1.1.1.1"]
+    else:
+        return False, "traceroute is not installed."
+    out, err, rc = run(cmd, timeout=40)
+    text = (out or err or "").strip()
+    lines = text.splitlines()
+    if not lines:
+        return False, "No result."
+    hops = len(lines) - 1
+    last = lines[-1].strip()[:80]
+    return rc == 0, f"{hops} hops; last: {last}"
+
+
+def rename_interface(iface, new_name):
+    """Rename a network interface (requires root)."""
+    if not iface:
+        return False, "No Wi-Fi interface."
+    if not new_name or len(new_name) > 15:
+        return False, "Name must be 1 to 15 characters."
+    if not all(c.isalnum() or c in "-_" for c in new_name):
+        return False, "Name may contain letters, numbers, dash, underscore."
+    if new_name == iface:
+        return False, "New name is the same."
+    for cmd in (["ip", "link", "set", iface, "down"],
+                ["ip", "link", "set", iface, "name", new_name],
+                ["ip", "link", "set", new_name, "up"]):
+        full = cmd
+        if os.geteuid() != 0 and shutil.which("pkexec"):
+            full = ["pkexec"] + cmd
+        o, e, rc = run(full, timeout=20)
+        if rc != 0:
+            msg = (e or o or "Failed to rename interface.").strip()
+            return False, msg
+    return True, f"Interface renamed to {new_name}."
+
+
+def restart_network_manager():
+    """Restart the NetworkManager service."""
+    if not shutil.which("systemctl"):
+        return False, "systemctl is not installed."
+    cmd = ["systemctl", "restart", "NetworkManager"]
+    full = cmd
+    if os.geteuid() != 0 and shutil.which("pkexec"):
+        full = ["pkexec"] + cmd
+    o, e, rc = run(full, timeout=30)
+    if rc == 0:
+        return True, "NetworkManager restarted."
+    return False, (e or o or "Failed to restart NetworkManager.").strip()[:160]
+
+
+def restart_wpa_supplicant():
+    """Restart the wpa_supplicant service."""
+    if not shutil.which("systemctl"):
+        return False, "systemctl is not installed."
+    cmd = ["systemctl", "restart", "wpa_supplicant"]
+    full = cmd
+    if os.geteuid() != 0 and shutil.which("pkexec"):
+        full = ["pkexec"] + cmd
+    o, e, rc = run(full, timeout=30)
+    if rc == 0:
+        return True, "wpa_supplicant restarted."
+    return False, (e or o or "Failed to restart wpa_supplicant.").strip()[:160]
+
+
 def collect_wifi_credentials():
     """Collect known Wi-Fi credentials from local NetworkManager profiles (local only)."""
     creds = []
@@ -710,7 +835,7 @@ def tui(stdscr):
             attr = curses.A_REVERSE if i == selected else (curses.color_pair(1) if n["signal_percent"] >= 70 else curses.color_pair(2) if n["signal_percent"] >= 40 else curses.color_pair(3))
             safe_add(stdscr, row, 3, line, attr)
         safe_add(stdscr, h - 4, 2,
-                 "Options area reserved: monitor mode, DNS refresh, ping, traceroute, rename interface",
+                 "M monitor  D DNS  P ping  T trace  N rename  O NM restart  W wpa restart  ? help  Q quit",
                  curses.A_DIM)
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
@@ -740,6 +865,80 @@ def tui(stdscr):
             for n in networks: remember_network(config, n)
             atomic_save(config)
             message = scan_error or "Adapter and tool inventory refreshed."
+        elif key in (ord("m"), ord("M")):
+            iface = wifi_device(config)
+            curses.endwin()
+            ok, result = toggle_monitor_mode(iface)
+            stdscr.clear()
+            stdscr.refresh()
+            curses.reset_prog_mode()
+            curses.curs_set(0)
+            message = result
+            config = discover(config)
+            networks, scan_error = scan_networks()
+            last_scan = time.monotonic()
+            for n in networks: remember_network(config, n)
+            atomic_save(config)
+        elif key in (ord("d"), ord("D")):
+            ok, result = refresh_dns()
+            message = ("DNS: " if ok else "DNS failed: ") + result
+        elif key in (ord("p"), ord("P")):
+            ok, result = ping_test()
+            message = ("Ping OK: " if ok else "Ping failed: ") + result
+        elif key in (ord("t"), ord("T")):
+            ok, result = traceroute_test()
+            message = ("Traceroute: " if ok else "Traceroute failed: ") + result
+        elif key in (ord("n"), ord("N")):
+            iface = wifi_device(config)
+            if not iface:
+                message = "No Wi-Fi interface."
+            else:
+                prompt = f"New name for {iface} (Enter confirm, Esc cancel): "
+                new_name = ""
+                curses.curs_set(1)
+                stdscr.timeout(-1)
+                while True:
+                    safe_add(stdscr, h - 3, 2, " " * (w - 4))
+                    safe_add(stdscr, h - 3, 2, prompt + new_name)
+                    stdscr.refresh()
+                    k = stdscr.getch()
+                    if k in (10, 13):
+                        break
+                    if k == 27:
+                        new_name = ""
+                        break
+                    if k in (curses.KEY_BACKSPACE, 127, 8):
+                        new_name = new_name[:-1]
+                    elif 32 <= k < 127 and len(new_name) < 15:
+                        new_name += chr(k)
+                curses.curs_set(0)
+                stdscr.timeout(1000)
+                if new_name:
+                    curses.endwin()
+                    ok, result = rename_interface(iface, new_name)
+                    stdscr.clear()
+                    stdscr.refresh()
+                    curses.reset_prog_mode()
+                    curses.curs_set(0)
+                    message = result
+                    if ok:
+                        config["app"]["preferred_interface"] = new_name
+                        atomic_save(config)
+                        config = discover(config)
+                else:
+                    message = "Rename cancelled."
+        elif key in (ord("o"), ord("O")):
+            ok, result = restart_network_manager()
+            message = ("NM: " if ok else "NM failed: ") + result
+            if ok:
+                config = discover(config)
+                networks, scan_error = scan_networks()
+                last_scan = time.monotonic()
+                for n in networks: remember_network(config, n)
+                atomic_save(config)
+        elif key in (ord("w"), ord("W")):
+            ok, result = restart_wpa_supplicant()
+            message = ("WPA: " if ok else "WPA failed: ") + result
         elif key in (10, 13, curses.KEY_ENTER) and networks:
             n = networks[selected]
             message = (f"{n['ssid']} | BSSID {n['bssid']} | channel {n['channel']} | "
@@ -755,6 +954,13 @@ def tui(stdscr):
                 "R             Refresh adapter and installed-tool discovery",
                 "E             Export a PDF/HTML report",
                 "+ / -         Raise or lower TX power (if supported)",
+                "M             Toggle monitor mode",
+                "D             Flush DNS cache",
+                "P             Ping 1.1.1.1",
+                "T             Traceroute to 1.1.1.1",
+                "N             Rename Wi-Fi interface",
+                "O             Restart NetworkManager",
+                "W             Restart wpa_supplicant",
                 "Q             Quit (your saved network history remains)",
                 "",
                 "DESKTOP SIGNAL WIDGET",
