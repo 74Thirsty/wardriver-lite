@@ -694,7 +694,6 @@ def tui(stdscr):
         draw_signal_meter(stdscr, 9, 3, live["signal_dbm"], 24)
         _, label = meter(live["signal_dbm"], config["preferences"], 24)
         safe_add(stdscr, 9, 30, label, curses.A_BOLD)
-        safe_add(stdscr, 10, 3, "WEAK  RED  →  YELLOW  →  GREEN  STRONG", curses.A_DIM)
         txp = live.get('txpower_dbm')
         safe_add(stdscr, 10, 3, f"TX rate: {live.get('tx_bitrate') or '—'}    TX power: {txp if txp is None else f'{txp:g} dBm'}    Gateway: {live.get('gateway') or '—'}")
         safe_add(stdscr, 11, 3, f"IPv6: {', '.join(live['ipv6']) or '—'}")
