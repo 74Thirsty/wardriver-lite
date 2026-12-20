@@ -12,44 +12,44 @@ Copyright (c) c.e.hirschauer
 
 ---
 
-WIRELESS DISCOVERY / SIGNAL INTELLIGENCE / NETWORK VISIBILITY
+# WIRELESS DISCOVERY / SIGNAL INTELLIGENCE / NETWORK VISIBILITY
+*Lightweight Wi-Fi scanning and signal tuning for Parrot OS and Linux.*
 
-Lightweight Wi-Fi scanning and signal tuning for Parrot OS and Linux.
-
-
-
-
+---
 
 Wardriver Lite is a lightweight wireless discovery and signal-monitoring utility built for Linux.
 
 Scan nearby wireless networks, monitor signal strength, manage connections, inspect transmission power, and generate reports through a keyboard-driven terminal interface.
 
 Designed for minimal overhead, practical visibility, and straightforward operation.
+
 FEATURE	DESCRIPTION
-📡 Network Discovery	Scan and rank nearby Wi-Fi networks by signal strength.
-📶 Signal Monitoring	Live signal meter with peak-hold visualization.
-🔐 Connection Management	Connect to open or secured wireless networks.
-⚡ TX Power Control	Inspect and adjust transmission power when supported.
-🧠 Network Memory	Remember every discovered network, even without connecting.
-📄 Report Generation	Export PDF reports with HTML fallback.
-🖥️ Widget Mode	Optional graphical signal-monitoring interface.
-```
+- 📡 Network Discovery	Scan and rank nearby Wi-Fi networks by signal strength.
+- 📶 Signal Monitoring	Live signal meter with peak-hold visualization.
+- 🔐 Connection Management	Connect to open or secured wireless networks.
+- ⚡ TX Power Control	Inspect and adjust transmission power when supported.
+- 🧠 Network Memory	Remember every discovered network, even without connecting.
+- 📄 Report Generation	Export PDF reports with HTML fallback.
+- 🖥️ Widget Mode	Optional graphical signal-monitoring interface.
+
+```bash
 pip install wardriver-lite
 ```
-```
-# Terminal interface
+
+## Terminal interface
+```bash
 wardriver-lite
+```
 
-# Graphical widget
+## Graphical widget
+```bash
 wardriver-lite --widget
+```
 
-# Python module
+## Python module
+```bash
 python -m wardriver_lite
 ```
-- Linux
-- Python 3
-- NetworkManager (nmcli)
-- python3-tk for optional widget mode
 
 KEY	ACTION
 
