@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import curses
 import json
+import base64
 import os
 import shutil
 import signal
@@ -651,8 +652,20 @@ def export_report(config, iface, networks, live):
                      _html.escape(str(h.get("size", ""))) + "</td><td>" +
                      _html.escape(str(h.get("modified", ""))) + "</td><td>" +
                      _html.escape(str(h.get("path", ""))) + "</td></tr>")
+        favicon_href = ""
+        for cand in (Path(__file__).resolve().parent / "icon_generated.png",
+                     Path(__file__).resolve().parent / "wardriver_lite" / "icon.png",
+                     Path(__file__).resolve().parent / "icon.png"):
+            if cand.is_file():
+                try:
+                    favicon_href = "data:image/png;base64," + base64.b64encode(cand.read_bytes()).decode("ascii")
+                except Exception:
+                    favicon_href = ""
+                break
+        favicon_tag = (f'<link rel="icon" href="{favicon_href}">') if favicon_href else ""
         html_doc = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Wi-Fi Hunter Report</title>
+{favicon_tag}
 <style>body{{font-family:sans-serif;margin:24px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccc;padding:6px}}th{{background:#eee}}</style>
 </head><body>
 <h1>Wi-Fi Hunter Report</h1>
@@ -1043,6 +1056,14 @@ def widget():
     atomic_save(config)
     root = tk.Tk()
     root.title("Wi-Fi Hunter")
+    try:
+        icon = Path(__file__).resolve().parent / "wardriver_lite" / "icon.png"
+        if not icon.is_file():
+            icon = Path(__file__).resolve().parent / "icon_generated.png"
+        if icon.is_file():
+            root.iconphoto(True, tk.PhotoImage(file=str(icon)))
+    except Exception:
+        pass
     root.attributes("-topmost", True)
     root.resizable(False, False)
     root.configure(bg="#101820")
