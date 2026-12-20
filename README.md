@@ -6,9 +6,6 @@
   </a>
 </p>
 
-
-[![ss.png](https://i.postimg.cc/QdzVYLRy/ss.png)](https://postimg.cc/cvQs6z1R)
-
 Lightweight Wi-Fi scanning and signal tuning TUI for Parrot/Linux.
 
 Copyright (c) c.e.hirschauer
@@ -56,3 +53,6 @@ Requires NetworkManager (`nmcli`). Widget mode requires tkinter (`python3-tk`).
 - Hidden networks are not supported by the quick-connect flow.
 - Active auditing, injection, or deauthentication is not part of this utility.
 - Use only on networks you own or have permission to test. You are responsible for following local laws.
+
+
+[![ss.png](https://i.postimg.cc/QdzVYLRy/ss.png)](https://postimg.cc/cvQs6z1R)
