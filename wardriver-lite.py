@@ -661,7 +661,7 @@ def tui(stdscr):
     atomic_save(config)
     selected = 0
     detail = False
-    message = "↑/↓ select  Enter details/connect  S scan  C connect  R refresh  Q quit"
+    message = "Ready. Press ? for help."
     while True:
         if time.monotonic() - last_scan > 60:
             config = discover(config)
@@ -711,8 +711,8 @@ def tui(stdscr):
             attr = curses.A_REVERSE if i == selected else (curses.color_pair(1) if n["signal_percent"] >= 70 else curses.color_pair(2) if n["signal_percent"] >= 40 else curses.color_pair(3))
             safe_add(stdscr, row, 3, line, attr)
         safe_add(stdscr, h - 4, 2,
-                 "KEYS  ↑/↓ Select   ENTER Info   C Connect   S Scan   R Refresh   E Export   +/- TX power   ? Help   Q Quit",
-                 curses.A_BOLD | curses.color_pair(4))
+                 "Options area reserved: monitor mode, DNS refresh, ping, traceroute, rename interface",
+                 curses.A_DIM)
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
                  f"{len(networks)} networks • scan {int(time.monotonic()-last_scan)}s ago • Widget: python3 wifi_hunter.py --widget",
