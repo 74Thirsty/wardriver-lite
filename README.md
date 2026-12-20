@@ -10,49 +10,67 @@ Lightweight Wi-Fi scanning and signal tuning TUI for Parrot/Linux.
 
 Copyright (c) c.e.hirschauer
 
-## Install
+---
 
-```bash
+WIRELESS DISCOVERY / SIGNAL INTELLIGENCE / NETWORK VISIBILITY
+
+Lightweight Wi-Fi scanning and signal tuning for Parrot OS and Linux.
+
+
+
+
+
+Wardriver Lite is a lightweight wireless discovery and signal-monitoring utility built for Linux.
+
+Scan nearby wireless networks, monitor signal strength, manage connections, inspect transmission power, and generate reports through a keyboard-driven terminal interface.
+
+Designed for minimal overhead, practical visibility, and straightforward operation.
+FEATURE	DESCRIPTION
+📡 Network Discovery	Scan and rank nearby Wi-Fi networks by signal strength.
+📶 Signal Monitoring	Live signal meter with peak-hold visualization.
+🔐 Connection Management	Connect to open or secured wireless networks.
+⚡ TX Power Control	Inspect and adjust transmission power when supported.
+🧠 Network Memory	Remember every discovered network, even without connecting.
+📄 Report Generation	Export PDF reports with HTML fallback.
+🖥️ Widget Mode	Optional graphical signal-monitoring interface.
+```
 pip install wardriver-lite
 ```
-
-## Run
-
-```bash
+```
+# Terminal interface
 wardriver-lite
+
+# Graphical widget
 wardriver-lite --widget
+
+# Python module
 python -m wardriver_lite
 ```
+- Linux
+- Python 3
+- NetworkManager (nmcli)
+- python3-tk for optional widget mode
 
-Requires NetworkManager (`nmcli`). Widget mode requires tkinter (`python3-tk`).
+KEY	ACTION
 
-## Features
-
-- Scan and list nearby Wi-Fi networks, strongest first.
-- Connect to open or secured networks.
-- Live signal meter with peak hold.
-- Show TX power and raise or lower it when the driver supports it (`+` / `-`).
-- Remember every network seen, even without connecting.
-- Export a PDF (or HTML fallback) report with `E`.
-
-## Keys
-
-- `↑` / `↓` - Move through networks
-- `Enter` - Show selected network details
-- `C` - Connect to selected network
-- `S` - Rescan nearby networks
-- `R` - Refresh adapter and tool inventory
-- `E` - Export a report (PDF or HTML)
-- `+` / `-` - Raise or lower TX power (if supported)
-- `?` / `H` - Help
-- `Q` - Quit
-
-## Notes
-
+↑ / ↓	Navigate networks
+ENTER	Show selected network details
+C	Connect to selected network
+S	Rescan nearby networks
+R	Refresh adapter and tool inventory
+E	Export PDF / HTML report
++ / -	Raise or lower TX power when supported
+? / H	Display help
+Q	Quit
 - Passwords are requested by NetworkManager and are not stored.
 - Hidden networks are not supported by the quick-connect flow.
-- Active auditing, injection, or deauthentication is not part of this utility.
-- Use only on networks you own or have permission to test. You are responsible for following local laws.
+- TX power adjustment depends on wireless adapter and driver support.
+- Active auditing, injection, and deauthentication are not part of this utility.
 
+Wardriver Lite is intended for legitimate wireless network discovery and administration.
+
+>Only use this utility on networks you own or have explicit permission to test. Users are responsible for complying with applicable laws and regulations.
+
+WARDRIVER LITE — BUILT FOR WIRELESS VISIBILITY.
 
 [![screen01.png](https://i.postimg.cc/Hk17T1Sk/screen01.png)](https://postimg.cc/7fXLNd8F)
