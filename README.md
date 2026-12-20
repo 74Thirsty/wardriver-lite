@@ -51,17 +51,18 @@ wardriver-lite --widget
 python -m wardriver_lite
 ```
 
-KEY	ACTION
+| KEY     | ACTION                                 |
+| ------- | -------------------------------------- |
+| `↑ / ↓` | Navigate networks                      |
+| `ENTER` | Show selected network details          |
+| `C`     | Connect to selected network            |
+| `S`     | Rescan nearby networks                 |
+| `R`     | Refresh adapter and tool inventory     |
+| `E`     | Export PDF / HTML report               |
+| `+ / -` | Raise or lower TX power when supported |
+| `? / H` | Display help                           |
+| `Q`     | Quit                                   |
 
-↑ / ↓	Navigate networks
-ENTER	Show selected network details
-C	Connect to selected network
-S	Rescan nearby networks
-R	Refresh adapter and tool inventory
-E	Export PDF / HTML report
-+ / -	Raise or lower TX power when supported
-? / H	Display help
-Q	Quit
 - Passwords are requested by NetworkManager and are not stored.
 - Hidden networks are not supported by the quick-connect flow.
 - TX power adjustment depends on wireless adapter and driver support.
