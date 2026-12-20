@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Virtual environment (local, not source)
+.venv/
+
+# Freebuff local project state
+.freebuff/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp

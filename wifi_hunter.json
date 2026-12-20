@@ -1,0 +1,58 @@
+{
+  "app": {
+    "name": "Wi-Fi Hunter",
+    "config_version": 1,
+    "created_at": "2026-12-20T05:38:48+00:00",
+    "last_started_at": "2026-12-20T05:38:48+00:00"
+  },
+  "preferences": {
+    "refresh_seconds": 2.0,
+    "meter_green_max_dbm": -55,
+    "meter_yellow_max_dbm": -70
+  },
+  "machine": {
+    "interfaces": [
+      {
+        "name": "wlp2s0",
+        "state": "connected",
+        "connection": "YWCA-CLIENT"
+      }
+    ],
+    "tools": {
+      "network": {
+        "nmcli": "/bin/nmcli",
+        "iw": "/usr/sbin/iw",
+        "ip": "/usr/sbin/ip",
+        "rfkill": "/usr/sbin/rfkill",
+        "iwconfig": "/usr/sbin/iwconfig",
+        "ifconfig": "/usr/sbin/ifconfig"
+      },
+      "wireless_audit": {
+        "airmon-ng": "/usr/sbin/airmon-ng",
+        "airodump-ng": "/usr/sbin/airodump-ng",
+        "aireplay-ng": "/usr/sbin/aireplay-ng",
+        "aircrack-ng": "/bin/aircrack-ng",
+        "wash": "/bin/wash",
+        "reaver": "/bin/reaver",
+        "bully": "/bin/bully",
+        "wifite": "/usr/sbin/wifite",
+        "bettercap": "/bin/bettercap"
+      },
+      "mapping_and_analysis": {
+        "nmap": "/bin/nmap",
+        "tshark": "/bin/tshark",
+        "tcpdump": "/bin/tcpdump",
+        "wireshark": "/bin/wireshark"
+      },
+      "web_security": {
+        "burpsuite": "/bin/burpsuite"
+      }
+    },
+    "discovered_at": "2026-12-20T05:38:48+00:00"
+  },
+  "known_networks": {},
+  "history": {
+    "last_scan_at": null,
+    "last_connected": null
+  }
+}
