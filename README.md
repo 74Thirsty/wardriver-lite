@@ -1,6 +1,10 @@
 # Wardriver Lite v0.0.4
 
-[![elevated-3d-aerial-view-(3).jpg](https://i.postimg.cc/brStLyv9/elevated-3d-aerial-view-(3).jpg)](https://postimg.cc/307NxHmk)
+<p align="center">
+  <a href="https://postimg.cc/307NxHmk">
+    <img src="https://i.postimg.cc/brStLyv9/elevated-3d-aerial-view-(3).jpg" alt="Wardriver Lite" width="100%">
+  </a>
+</p>
 
 
 [![ss.png](https://i.postimg.cc/QdzVYLRy/ss.png)](https://postimg.cc/cvQs6z1R)
