@@ -55,4 +55,4 @@ Requires NetworkManager (`nmcli`). Widget mode requires tkinter (`python3-tk`).
 - Use only on networks you own or have permission to test. You are responsible for following local laws.
 
 
-[![ss.png](https://i.postimg.cc/QdzVYLRy/ss.png)](https://postimg.cc/cvQs6z1R)
+[![screen01.png](https://i.postimg.cc/Hk17T1Sk/screen01.png)](https://postimg.cc/7fXLNd8F)
