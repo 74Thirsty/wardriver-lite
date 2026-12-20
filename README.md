@@ -11,6 +11,13 @@ Lightweight Wi-Fi scanning and signal tuning TUI for Parrot/Linux.
 Copyright (c) c.e.hirschauer
 
 ---
+[![GitHub Release](https://img.shields.io/github/v/release/74Thirsty/wardriver-lite?style=for-the-badge&logo=github&color=00e5ff)](https://github.com/74Thirsty/wardriver-lite/releases)
+[![GitHub Stars](https://img.shields.io/github/stars/74Thirsty/wardriver-lite?style=for-the-badge&logo=github&color=yellow)](https://github.com/74Thirsty/wardriver-lite/stargazers)
+[![GitHub Forks](https://img.shields.io/github/forks/74Thirsty/wardriver-lite?style=for-the-badge&logo=github&color=blue)](https://github.com/74Thirsty/wardriver-lite/network/members)
+[![GitHub Issues](https://img.shields.io/github/issues/74Thirsty/wardriver-lite?style=for-the-badge&logo=github&color=red)](https://github.com/74Thirsty/wardriver-lite/issues)
+[![License](https://img.shields.io/github/license/74Thirsty/wardriver-lite?style=for-the-badge&color=green)](LICENSE)
+[![Last Commit](https://img.shields.io/github/last-commit/74Thirsty/wardriver-lite?style=for-the-badge&logo=git&color=orange)](https://github.com/74Thirsty/wardriver-lite/commits/main)
+[![Repo Size](https://img.shields.io/github/repo-size/74Thirsty/wardriver-lite?style=for-the-badge&color=purple)](https://github.com/74Thirsty/wardriver-lite)
 
 # WIRELESS DISCOVERY / SIGNAL INTELLIGENCE / NETWORK VISIBILITY
 *Lightweight Wi-Fi scanning and signal tuning for Parrot OS and Linux.*
