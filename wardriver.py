@@ -162,6 +162,7 @@ def scan_networks():
 def live_details(iface):
     data = {"interface": iface or "Unavailable", "signal_dbm": None,
             "tx_bitrate": None, "txpower_dbm": None, "ssid": None, "bssid": None,
+            "channel": None, "frequency": None,
             "ipv4": [], "ipv6": [], "mac": None, "gateway": None}
     if not iface:
         return data
@@ -186,6 +187,15 @@ def live_details(iface):
                 try: data["txpower_dbm"] = float(parts[1])
                 except (ValueError, IndexError): pass
                 break
+            elif s.startswith("channel "):
+                # e.g. "channel 6 (2437 MHz), width: 20 MHz"
+                parts = s.split()
+                try: data["channel"] = parts[1]
+                except (ValueError, IndexError): pass
+                if "(" in s and "MHz" in s:
+                    try:
+                        data["frequency"] = s.split("(", 1)[1].split("MHz", 1)[0].strip() + " MHz"
+                    except (ValueError, IndexError): pass
     out, _, _ = run(["ip", "-o", "address", "show", "dev", iface])
     for line in out.splitlines():
         parts = line.split()
@@ -412,26 +422,24 @@ def export_report(config, iface, networks, live):
             return t
 
         story.append(Paragraph("Adapter and connection", styles["Heading2"]))
+        ipv4 = ", ".join(live.get("ipv4") or []) or "—"
+        ipv6 = ", ".join(live.get("ipv6") or []) or "—"
         info = [
             ["Interface", str(iface or "—")],
             ["SSID", str(live.get("ssid") or "—")],
-            ["BSSID (access point MAC)", str(live.get("bssid") or "—")],
-            ["Adapter MAC (this device)", str(live.get("mac") or "—")],
-            ["IP addresses", ips],
-            ["Gateway", str(live.get("gateway") or "—")],
-            ["Signal", (str(live.get("signal_dbm")) + " dBm") if live.get("signal_dbm") is not None else "—"],
+            ["BSSID", str(live.get("bssid") or "—")],
+            ["Channel", str(live.get("channel") or "—")],
+            ["Frequency", str(live.get("frequency") or "—")],
+            ["Signal (real strength)", (str(live.get("signal_dbm")) + " dBm") if live.get("signal_dbm") is not None else "—"],
+            ["IPv4", ipv4],
+            ["IPv6", ipv6],
+            ["Default gateway", str(live.get("gateway") or "—")],
             ["TX power", (f"{live.get('txpower_dbm'):g} dBm" if live.get("txpower_dbm") is not None else "—")],
             ["TX bitrate", str(live.get("tx_bitrate") or "—")],
-            ["Known networks", str(len(rows))],
-            ["Installed tools", str(tool_count)],
-            ["Known Wi-Fi keys", str(len(creds))],
-            ["Handshake files", str(len(handshakes))],
         ]
         t = Table(info, colWidths=[190, 480])
         style_table(t, header=False)
         story.append(t)
-        story.append(Spacer(1, 4))
-        story.append(Paragraph("BSSID is the MAC address of the connected access point. Adapter MAC is this computer's Wi-Fi interface.", styles["Normal"]))
         story.append(Spacer(1, 8))
 
         story.append(Paragraph("Known / discovered networks", styles["Heading2"]))
@@ -528,17 +536,15 @@ def export_report(config, iface, networks, live):
 <table><tr><th>Field</th><th>Value</th></tr>
 <tr><td>Interface</td><td>{_html.escape(str(iface or "—"))}</td></tr>
 <tr><td>SSID</td><td>{_html.escape(str(live.get("ssid") or "—"))}</td></tr>
-<tr><td>BSSID (access point MAC)</td><td>{_html.escape(str(live.get("bssid") or "—"))}</td></tr>
-<tr><td>Adapter MAC (this device)</td><td>{_html.escape(str(live.get("mac") or "—"))}</td></tr>
-<tr><td>IP addresses</td><td>{_html.escape(ips)}</td></tr>
-<tr><td>Gateway</td><td>{_html.escape(str(live.get("gateway") or "—"))}</td></tr>
-<tr><td>Signal</td><td>{_html.escape(str(live.get("signal_dbm")) + (" dBm" if live.get("signal_dbm") is not None else ""))}</td></tr>
+<tr><td>BSSID</td><td>{_html.escape(str(live.get("bssid") or "—"))}</td></tr>
+<tr><td>Channel</td><td>{_html.escape(str(live.get("channel") or "—"))}</td></tr>
+<tr><td>Frequency</td><td>{_html.escape(str(live.get("frequency") or "—"))}</td></tr>
+<tr><td>Signal (real strength)</td><td>{_html.escape(str(live.get("signal_dbm")) + (" dBm" if live.get("signal_dbm") is not None else ""))}</td></tr>
+<tr><td>IPv4</td><td>{_html.escape(", ".join(live.get("ipv4") or []) or "—")}</td></tr>
+<tr><td>IPv6</td><td>{_html.escape(", ".join(live.get("ipv6") or []) or "—")}</td></tr>
+<tr><td>Default gateway</td><td>{_html.escape(str(live.get("gateway") or "—"))}</td></tr>
 <tr><td>TX power</td><td>{_html.escape((f"{live.get('txpower_dbm'):g} dBm" if live.get("txpower_dbm") is not None else "—"))}</td></tr>
 <tr><td>TX bitrate</td><td>{_html.escape(str(live.get("tx_bitrate") or "—"))}</td></tr>
-<tr><td>Known networks</td><td>{len(rows)}</td></tr>
-<tr><td>Installed tools</td><td>{tool_count}</td></tr>
-<tr><td>Known Wi-Fi keys</td><td>{len(creds)}</td></tr>
-<tr><td>Handshake files</td><td>{len(handshakes)}</td></tr>
 </table>
 <h2>Known / discovered networks</h2>
 <table><tr><th>SSID</th><th>BSSID</th><th>Ch</th><th>Freq</th><th>Signal %</th><th>Security</th><th>Last seen</th></tr>
