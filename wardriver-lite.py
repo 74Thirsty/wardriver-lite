@@ -161,7 +161,7 @@ def scan_networks():
 
 def live_details(iface):
     data = {"interface": iface or "Unavailable", "signal_dbm": None,
-            "tx_bitrate": None, "ssid": None, "bssid": None,
+            "tx_bitrate": None, "txpower_dbm": None, "ssid": None, "bssid": None,
             "ipv4": [], "ipv6": [], "mac": None, "gateway": None}
     if not iface:
         return data
@@ -175,6 +175,17 @@ def live_details(iface):
                 try: data["signal_dbm"] = int(s.split()[1])
                 except (ValueError, IndexError): pass
             elif s.startswith("tx bitrate:"): data["tx_bitrate"] = s.split(":", 1)[1].strip()
+    # Current TX power (separate iw info call; not present in `iw link`).
+    out, _, rc = run(["iw", "dev", iface, "info"])
+    if rc == 0:
+        for line in out.splitlines():
+            s = line.strip()
+            if s.startswith("txpower "):
+                # e.g. "txpower 22.00 dBm"
+                parts = s.split()
+                try: data["txpower_dbm"] = float(parts[1])
+                except (ValueError, IndexError): pass
+                break
     out, _, _ = run(["ip", "-o", "address", "show", "dev", iface])
     for line in out.splitlines():
         parts = line.split()
@@ -194,6 +205,157 @@ def live_details(iface):
             try: data["gateway"] = parts[parts.index("via") + 1]
             except IndexError: pass
     return data
+
+def get_txpower(iface):
+    """Return current TX power in dBm (float) or None."""
+    if not iface:
+        return None
+    out, _, rc = run(["iw", "dev", iface, "info"])
+    if rc != 0:
+        return None
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("txpower "):
+            parts = s.split()
+            try:
+                return float(parts[1])
+            except (ValueError, IndexError):
+                return None
+    return None
+
+
+def set_txpower(iface, mode, dbm=None):
+    """Set TX power. mode is 'auto', 'fixed', or 'limit'. dbm is a number."""
+    if not iface:
+        return False, "No Wi-Fi interface."
+    if not shutil.which("iw"):
+        return False, "iw is not installed."
+    cmd = ["iw", "dev", iface, "set", "txpower", mode]
+    if mode in ("fixed", "limit"):
+        if dbm is None:
+            return False, "TX power value missing."
+        # iw expects mBm (milli-dBm).
+        mBm = int(round(float(dbm) * 100))
+        cmd.append(str(mBm))
+    # Use pkexec when not root so the user can authorize the change.
+    if os.geteuid() != 0 and shutil.which("pkexec"):
+        cmd = ["pkexec"] + cmd
+    out, err, rc = run(cmd, timeout=20)
+    if rc == 0:
+        if mode == "auto":
+            return True, "TX power set to auto (driver default)."
+        return True, f"TX power set to {mode} {dbm:g} dBm."
+    msg = (err or out or "Failed to set TX power.").strip()
+    low = msg.lower()
+    if "operation not permitted" in low or "permission" in low:
+        msg += " (try running as root)"
+    elif "invalid argument" in low or "not supported" in low:
+        msg += " (not supported by this driver or blocked by regulatory limits)"
+    return False, msg
+
+
+def export_report(config, iface, networks, live):
+    """Export a readable report (PDF if reportlab is available, else HTML)."""
+    import html as _html
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = APP_DIR / f"wardriver-report-{stamp}"
+    known = config.get("known_networks", {}) or {}
+    rows = list(known.values()) if known else list(networks or [])
+    rows.sort(key=lambda n: (-(n.get("signal_percent") or 0), str(n.get("ssid", ""))))
+    live = live or {}
+    ips = ", ".join((live.get("ipv4") or []) + (live.get("ipv6") or [])) or "—"
+    tools = config.get("machine", {}).get("tools", {}) or {}
+    tool_count = sum(len(v) for v in tools.values() if isinstance(v, dict))
+
+    # Try PDF first.
+    try:
+        from reportlab.lib.pagesizes import landscape, letter
+        from reportlab.lib import colors
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+
+        path = base.with_suffix(".pdf")
+        doc = SimpleDocTemplate(str(path), pagesize=landscape(letter))
+        styles = getSampleStyleSheet()
+        story = []
+        story.append(Paragraph("Wi-Fi Hunter Report", styles["Title"]))
+        story.append(Paragraph(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), styles["Normal"]))
+        story.append(Spacer(1, 12))
+        story.append(Paragraph("Adapter and connection", styles["Heading2"]))
+        info = [
+            ["Interface", str(iface or "—")],
+            ["SSID", str(live.get("ssid") or "—")],
+            ["BSSID", str(live.get("bssid") or "—")],
+            ["MAC", str(live.get("mac") or "—")],
+            ["IP addresses", ips],
+            ["Gateway", str(live.get("gateway") or "—")],
+            ["Signal", (str(live.get("signal_dbm")) + " dBm") if live.get("signal_dbm") is not None else "—"],
+            ["TX power", (f"{live.get('txpower_dbm'):g} dBm" if live.get("txpower_dbm") is not None else "—")],
+            ["TX bitrate", str(live.get("tx_bitrate") or "—")],
+            ["Known networks", str(len(rows))],
+            ["Installed tools", str(tool_count)],
+        ]
+        t = Table(info, colWidths=[150, 520])
+        t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                              ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold")]))
+        story.append(t)
+        story.append(Spacer(1, 12))
+        story.append(Paragraph("Known / discovered networks", styles["Heading2"]))
+        data = [["SSID", "BSSID", "Ch", "Freq", "Signal %", "Security", "Last seen"]]
+        for n in rows[:200]:
+            data.append([
+                str(n.get("ssid", ""))[:32],
+                str(n.get("bssid", ""))[:18],
+                str(n.get("channel", "")),
+                str(n.get("frequency", "")),
+                str(n.get("signal_percent", "")),
+                str(n.get("security", ""))[:18],
+                str(n.get("last_seen_at", n.get("first_seen_at", "")))[:24],
+            ])
+        nt = Table(data, repeatRows=1)
+        nt.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                               ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                               ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold")]))
+        story.append(nt)
+        doc.build(story)
+        return True, str(path)
+    except Exception as e:
+        # Fallback to a simple, printable HTML file.
+        path = base.with_suffix(".html")
+        trs = ""
+        for n in rows[:500]:
+            trs += ("<tr>" + "".join(
+                "<td>" + _html.escape(str(n.get(k, ""))) + "</td>"
+                for k in ("ssid", "bssid", "channel", "frequency", "signal_percent", "security")
+            ) + "<td>" + _html.escape(str(n.get("last_seen_at", n.get("first_seen_at", "")))) + "</td></tr>")
+        html_doc = f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>Wi-Fi Hunter Report</title>
+<style>body{{font-family:sans-serif;margin:24px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccc;padding:6px}}th{{background:#eee}}</style>
+</head><body>
+<h1>Wi-Fi Hunter Report</h1>
+<p>{_html.escape(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))}</p>
+<h2>Adapter and connection</h2>
+<table><tr><th>Field</th><th>Value</th></tr>
+<tr><td>Interface</td><td>{_html.escape(str(iface or "—"))}</td></tr>
+<tr><td>SSID</td><td>{_html.escape(str(live.get("ssid") or "—"))}</td></tr>
+<tr><td>BSSID</td><td>{_html.escape(str(live.get("bssid") or "—"))}</td></tr>
+<tr><td>MAC</td><td>{_html.escape(str(live.get("mac") or "—"))}</td></tr>
+<tr><td>IP addresses</td><td>{_html.escape(ips)}</td></tr>
+<tr><td>Gateway</td><td>{_html.escape(str(live.get("gateway") or "—"))}</td></tr>
+<tr><td>Signal</td><td>{_html.escape(str(live.get("signal_dbm")) + (" dBm" if live.get("signal_dbm") is not None else ""))}</td></tr>
+<tr><td>TX power</td><td>{_html.escape((f"{live.get('txpower_dbm'):g} dBm" if live.get("txpower_dbm") is not None else "—"))}</td></tr>
+<tr><td>TX bitrate</td><td>{_html.escape(str(live.get("tx_bitrate") or "—"))}</td></tr>
+<tr><td>Known networks</td><td>{len(rows)}</td></tr>
+<tr><td>Installed tools</td><td>{tool_count}</td></tr>
+</table>
+<h2>Known / discovered networks</h2>
+<table><tr><th>SSID</th><th>BSSID</th><th>Ch</th><th>Freq</th><th>Signal %</th><th>Security</th><th>Last seen</th></tr>
+{trs}
+</table>
+</body></html>"""
+        path.write_text(html_doc, encoding="utf-8")
+        return True, str(path) + (" (PDF unavailable: " + str(e) + ")" if not isinstance(e, ImportError) else "")
+
 
 def meter(dbm, prefs, width=10):
     if dbm is None:
@@ -288,11 +450,20 @@ def tui(stdscr):
     atomic_save(config)
     networks, scan_error = scan_networks()
     last_scan = time.monotonic()
+    for n in networks: remember_network(config, n)
+    config["history"]["last_scan_at"] = now()
+    atomic_save(config)
     selected = 0
     detail = False
     message = "↑/↓ select  Enter details/connect  S scan  C connect  R refresh  Q quit"
     while True:
-        config = discover(config) if time.monotonic() - last_scan > 60 else config
+        if time.monotonic() - last_scan > 60:
+            config = discover(config)
+            networks, scan_error = scan_networks()
+            last_scan = time.monotonic()
+            for n in networks: remember_network(config, n)
+            config["history"]["last_scan_at"] = now()
+            atomic_save(config)
         iface = wifi_device(config)
         live = live_details(iface)
         h, w = stdscr.getmaxyx()
@@ -318,7 +489,8 @@ def tui(stdscr):
         _, label = meter(live["signal_dbm"], config["preferences"], 24)
         safe_add(stdscr, 9, 30, label, curses.A_BOLD)
         safe_add(stdscr, 10, 3, "WEAK  RED  →  YELLOW  →  GREEN  STRONG", curses.A_DIM)
-        safe_add(stdscr, 10, 3, f"TX rate: {live.get('tx_bitrate') or '—'}    Gateway: {live.get('gateway') or '—'}")
+        txp = live.get('txpower_dbm')
+        safe_add(stdscr, 10, 3, f"TX rate: {live.get('tx_bitrate') or '—'}    TX power: {txp if txp is None else f'{txp:g} dBm'}    Gateway: {live.get('gateway') or '—'}")
         safe_add(stdscr, 11, 3, f"IPv6: {', '.join(live['ipv6']) or '—'}")
         list_y, list_h = 14, h - 18
         draw_box(stdscr, list_y, 1, list_h, w - 2, "AVAILABLE NETWORKS  •  strongest first")
@@ -333,7 +505,7 @@ def tui(stdscr):
             attr = curses.A_REVERSE if i == selected else (curses.color_pair(1) if n["signal_percent"] >= 70 else curses.color_pair(2) if n["signal_percent"] >= 40 else curses.color_pair(3))
             safe_add(stdscr, row, 3, line, attr)
         safe_add(stdscr, h - 4, 2,
-                 "KEYS  ↑/↓ Select   ENTER Info   C Connect   S Scan   R Refresh   ? Help   Q Quit",
+                 "KEYS  ↑/↓ Select   ENTER Info   C Connect   S Scan   R Refresh   E Export   +/- TX power   ? Help   Q Quit",
                  curses.A_BOLD | curses.color_pair(4))
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
@@ -376,6 +548,8 @@ def tui(stdscr):
                 "C             Connect to the selected network",
                 "S             Rescan nearby networks",
                 "R             Refresh adapter and installed-tool discovery",
+                "E             Export a PDF/HTML report",
+                "+ / -         Raise or lower TX power (if supported)",
                 "Q             Quit (your saved network history remains)",
                 "",
                 "DESKTOP SIGNAL WIDGET",
@@ -399,6 +573,36 @@ def tui(stdscr):
             stdscr.timeout(-1)
             stdscr.getch()
             stdscr.timeout(1000)
+        elif key in (ord("e"), ord("E")):
+            iface = wifi_device(config)
+            live = live_details(iface)
+            ok, path = export_report(config, iface, networks, live)
+            message = ("Exported report: " + path) if ok else ("Export failed: " + str(path))
+        elif key in (ord("+"), ord("=")):
+            iface = wifi_device(config)
+            current = get_txpower(iface)
+            target = (current if current is not None else 20.0) + 1.0
+            curses.endwin()
+            ok, result = set_txpower(iface, "fixed", target)
+            stdscr.clear()
+            stdscr.refresh()
+            curses.reset_prog_mode()
+            curses.curs_set(0)
+            message = result
+        elif key in (ord("-"), ord("_")):
+            iface = wifi_device(config)
+            current = get_txpower(iface)
+            if current is None:
+                message = "Current TX power unknown."
+            else:
+                target = current - 1.0
+                curses.endwin()
+                ok, result = set_txpower(iface, "fixed", target)
+                stdscr.clear()
+                stdscr.refresh()
+                curses.reset_prog_mode()
+                curses.curs_set(0)
+                message = result
         elif key in (ord("c"), ord("C")) and networks:
             # curses is suspended while getpass prompts in the terminal.
             curses.endwin()
@@ -461,7 +665,9 @@ def widget():
             for i, segment in enumerate(meter_segments):
                 color = "#ef4444" if i < 4 else "#eab308" if i < 8 else "#22c55e"
                 segment.config(text="█" if i < filled else "░", fg=color)
-            detail_label.config(text=f"{live.get('ssid') or 'Connected'}  •  {dbm} dBm")
+            txp = live.get('txpower_dbm')
+            txp_text = "" if txp is None else f"  •  TX {txp:g} dBm"
+            detail_label.config(text=f"{live.get('ssid') or 'Connected'}  •  {dbm} dBm{txp_text}")
         root.after(2000, tick)
     tick()
     root.mainloop()
