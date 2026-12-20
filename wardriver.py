@@ -254,6 +254,118 @@ def set_txpower(iface, mode, dbm=None):
     return False, msg
 
 
+def collect_wifi_credentials():
+    """Collect known Wi-Fi credentials from local NetworkManager profiles (local only)."""
+    creds = []
+    if not shutil.which("nmcli"):
+        return creds
+    out, _, rc = run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"], timeout=10)
+    if rc != 0:
+        return creds
+    for line in out.splitlines():
+        # NAME:TYPE (NAME may contain escaped colons)
+        if not line.endswith(":802-11-wireless"):
+            continue
+        name = line[: -len(":802-11-wireless")]
+        detail, _, rc2 = run(["nmcli", "-s", "-g",
+                              "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,"
+                              "802-11-wireless-security.psk,802-11-wireless-security.wep-key0,"
+                              "802-11-wireless-security.wep-key1,802-11-wireless-security.wep-key2,"
+                              "802-11-wireless-security.wep-key3,802-11-wireless-security.wps-method,"
+                              "802-11-wireless-security.psk-flags,802-11-wireless-security.wep-key-flags",
+                              "connection", "show", name], timeout=10)
+        if rc2 != 0 or not detail:
+            continue
+        fields = detail.splitlines()
+        # nmcli -g returns one field per line in requested order
+        def g(i):
+            return fields[i].strip() if i < len(fields) else ""
+        ssid = g(0) or name
+        key_mgmt = g(1)
+        psk = g(2)
+        wep = [g(3), g(4), g(5), g(6)]
+        wps = g(7)
+        psk_flags = g(8)
+        wep_flags = g(9)
+        # Only include secrets that are actually present.
+        secret = ""
+        if psk and psk not in ("--", "") and psk_flags != "2 (not saved)":
+            secret = psk
+        else:
+            for w in wep:
+                if w and w not in ("--", "") and wep_flags != "2 (not saved)":
+                    secret = w
+                    break
+        wps_pin = ""  # NM does not store WPS PIN as a readable secret; show method if set.
+        wps_method = wps if wps and wps not in ("--", "0x0 (default)", "0 (default)") else ""
+        if secret or wps_method or key_mgmt:
+            creds.append({
+                "name": name,
+                "ssid": ssid,
+                "security": key_mgmt or "—",
+                "secret": secret or "—",
+                "secret_type": "WPA/WEP key" if secret else ("WPS method" if wps_method else "—"),
+                "wps": wps_method or "—",
+            })
+    # de-duplicate by ssid+secret
+    seen = set()
+    uniq = []
+    for c in creds:
+        k = (c.get("ssid"), c.get("secret"), c.get("wps"))
+        if k in seen:
+            continue
+        seen.add(k)
+        uniq.append(c)
+    uniq.sort(key=lambda c: str(c.get("ssid", "")).lower())
+    return uniq
+
+
+def collect_handshakes():
+    """Find handshake/capture files in common local locations."""
+    roots = [APP_DIR, Path.home(), Path.cwd()]
+    # common capture dirs
+    for name in ("captures", "handshakes", "hs", "pcaps", "caps"):
+        roots.append(Path.home() / name)
+        roots.append(APP_DIR / name)
+    exts = {".cap", ".pcap", ".pcapng", ".hccapx", ".22000", ".hc22000"}
+    found = []
+    seen = set()
+    skip_dirs = {".git", ".cache", ".config", ".local", "node_modules", "__pycache__"}
+    for root in roots:
+        try:
+            if not root.exists() or not root.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(root):
+                rel = Path(dirpath).relative_to(root)
+                if len(rel.parts) > 2:
+                    dirnames[:] = []
+                    continue
+                dirnames[:] = [d for d in dirnames
+                               if not d.startswith(".") and d not in skip_dirs]
+                for fn in filenames:
+                    p = Path(dirpath) / fn
+                    if not p.is_file() or p.suffix.lower() not in exts:
+                        continue
+                    rp = str(p.resolve())
+                    if rp in seen:
+                        continue
+                    seen.add(rp)
+                    try:
+                        st = p.stat()
+                        found.append({
+                            "path": rp,
+                            "name": p.name,
+                            "size": st.st_size,
+                            "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                        })
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    found.sort(key=lambda x: x.get("modified", ""), reverse=True)
+    return found[:100]
+
+
 def export_report(config, iface, networks, live):
     """Export a readable report (PDF if reportlab is available, else HTML)."""
     import html as _html
@@ -266,21 +378,39 @@ def export_report(config, iface, networks, live):
     ips = ", ".join((live.get("ipv4") or []) + (live.get("ipv6") or [])) or "—"
     tools = config.get("machine", {}).get("tools", {}) or {}
     tool_count = sum(len(v) for v in tools.values() if isinstance(v, dict))
+    creds = collect_wifi_credentials()
+    handshakes = collect_handshakes()
 
     # Try PDF first.
     try:
         from reportlab.lib.pagesizes import landscape, letter
         from reportlab.lib import colors
         from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
 
         path = base.with_suffix(".pdf")
-        doc = SimpleDocTemplate(str(path), pagesize=landscape(letter))
+        doc = SimpleDocTemplate(str(path), pagesize=landscape(letter),
+                                leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36)
         styles = getSampleStyleSheet()
         story = []
         story.append(Paragraph("Wi-Fi Hunter Report", styles["Title"]))
         story.append(Paragraph(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), styles["Normal"]))
-        story.append(Spacer(1, 12))
+        story.append(Spacer(1, 10))
+
+        def style_table(t, header=True):
+            ts = [("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                  ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                  ("FONTSIZE", (0, 0), (-1, -1), 8),
+                  ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                  ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                  ("TOPPADDING", (0, 0), (-1, -1), 3),
+                  ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
+            if header:
+                ts += [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d9e2f3")),
+                       ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold")]
+            t.setStyle(TableStyle(ts))
+            return t
+
         story.append(Paragraph("Adapter and connection", styles["Heading2"]))
         info = [
             ["Interface", str(iface or "—")],
@@ -294,29 +424,68 @@ def export_report(config, iface, networks, live):
             ["TX bitrate", str(live.get("tx_bitrate") or "—")],
             ["Known networks", str(len(rows))],
             ["Installed tools", str(tool_count)],
+            ["Known Wi-Fi keys", str(len(creds))],
+            ["Handshake files", str(len(handshakes))],
         ]
-        t = Table(info, colWidths=[150, 520])
-        t.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                              ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold")]))
+        t = Table(info, colWidths=[170, 500])
+        style_table(t, header=False)
         story.append(t)
-        story.append(Spacer(1, 12))
+        story.append(Spacer(1, 10))
+
         story.append(Paragraph("Known / discovered networks", styles["Heading2"]))
         data = [["SSID", "BSSID", "Ch", "Freq", "Signal %", "Security", "Last seen"]]
-        for n in rows[:200]:
+        for n in rows[:300]:
             data.append([
-                str(n.get("ssid", ""))[:32],
+                str(n.get("ssid", ""))[:28],
                 str(n.get("bssid", ""))[:18],
                 str(n.get("channel", "")),
                 str(n.get("frequency", "")),
                 str(n.get("signal_percent", "")),
-                str(n.get("security", ""))[:18],
-                str(n.get("last_seen_at", n.get("first_seen_at", "")))[:24],
+                str(n.get("security", ""))[:16],
+                str(n.get("last_seen_at", n.get("first_seen_at", "")))[:20],
             ])
-        nt = Table(data, repeatRows=1)
-        nt.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                               ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
-                               ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold")]))
+        nt = Table(data, repeatRows=1, colWidths=[150, 110, 32, 62, 58, 95, 120])
+        style_table(nt)
         story.append(nt)
+        story.append(Spacer(1, 10))
+
+        # Known Wi-Fi keys (WPS/WPA/WEP) from local saved profiles.
+        story.append(Paragraph("Known Wi-Fi keys (WPS / WPA / WEP)", styles["Heading2"]))
+        if creds:
+            kdata = [["SSID", "Security", "Key type", "Key / WPS method"]]
+            for c in creds[:300]:
+                val = c.get("secret") if c.get("secret") not in ("—", "") else c.get("wps", "—")
+                kdata.append([
+                    str(c.get("ssid", ""))[:32],
+                    str(c.get("security", ""))[:18],
+                    str(c.get("secret_type", "")),
+                    str(val)[:64],
+                ])
+            kt = Table(kdata, repeatRows=1, colWidths=[160, 120, 95, 300])
+            style_table(kt)
+            story.append(kt)
+        else:
+            story.append(Paragraph("No saved Wi-Fi keys found in local NetworkManager profiles.", styles["Normal"]))
+        story.append(Spacer(1, 10))
+
+        # Handshake captures.
+        story.append(Paragraph("Handshake / capture files", styles["Heading2"]))
+        if handshakes:
+            hdata = [["File", "Size (bytes)", "Modified", "Path"]]
+            for h in handshakes[:100]:
+                hdata.append([
+                    str(h.get("name", ""))[:36],
+                    str(h.get("size", "")),
+                    str(h.get("modified", ""))[:20],
+                    str(h.get("path", ""))[:70],
+                ])
+            ht = Table(hdata, repeatRows=1, colWidths=[170, 80, 120, 300])
+            style_table(ht)
+            story.append(ht)
+        else:
+            story.append(Paragraph("No handshake or capture files found.", styles["Normal"]))
+        story.append(Spacer(1, 6))
+        story.append(Paragraph("Note: keys are read from local saved profiles at export time and are not stored in the app config.", styles["Italic"] if "Italic" in styles else styles["Normal"]))
         doc.build(story)
         return True, str(path)
     except Exception as e:
@@ -328,6 +497,25 @@ def export_report(config, iface, networks, live):
                 "<td>" + _html.escape(str(n.get(k, ""))) + "</td>"
                 for k in ("ssid", "bssid", "channel", "frequency", "signal_percent", "security")
             ) + "<td>" + _html.escape(str(n.get("last_seen_at", n.get("first_seen_at", "")))) + "</td></tr>")
+        ktrs = ""
+        for c in creds[:500]:
+            val = c.get("secret") if c.get("secret") not in ("—", "") else c.get("wps", "—")
+            ktrs += ("<tr>" + "".join(_html.escape(str(x)) for x in (
+                c.get("ssid", ""), c.get("security", ""), c.get("secret_type", ""), val)) + "</tr>").replace("<tr>", "<tr>").replace("</tr>", "</td></tr>")
+        # simpler rebuild:
+        ktrs = ""
+        for c in creds[:500]:
+            val = c.get("secret") if c.get("secret") not in ("—", "") else c.get("wps", "—")
+            ktrs += ("<tr><td>" + _html.escape(str(c.get("ssid", ""))) + "</td><td>" +
+                     _html.escape(str(c.get("security", ""))) + "</td><td>" +
+                     _html.escape(str(c.get("secret_type", ""))) + "</td><td>" +
+                     _html.escape(str(val)) + "</td></tr>")
+        htrs = ""
+        for h in handshakes[:500]:
+            htrs += ("<tr><td>" + _html.escape(str(h.get("name", ""))) + "</td><td>" +
+                     _html.escape(str(h.get("size", ""))) + "</td><td>" +
+                     _html.escape(str(h.get("modified", ""))) + "</td><td>" +
+                     _html.escape(str(h.get("path", ""))) + "</td></tr>")
         html_doc = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>Wi-Fi Hunter Report</title>
 <style>body{{font-family:sans-serif;margin:24px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccc;padding:6px}}th{{background:#eee}}</style>
@@ -347,10 +535,20 @@ def export_report(config, iface, networks, live):
 <tr><td>TX bitrate</td><td>{_html.escape(str(live.get("tx_bitrate") or "—"))}</td></tr>
 <tr><td>Known networks</td><td>{len(rows)}</td></tr>
 <tr><td>Installed tools</td><td>{tool_count}</td></tr>
+<tr><td>Known Wi-Fi keys</td><td>{len(creds)}</td></tr>
+<tr><td>Handshake files</td><td>{len(handshakes)}</td></tr>
 </table>
 <h2>Known / discovered networks</h2>
 <table><tr><th>SSID</th><th>BSSID</th><th>Ch</th><th>Freq</th><th>Signal %</th><th>Security</th><th>Last seen</th></tr>
 {trs}
+</table>
+<h2>Known Wi-Fi keys (WPS / WPA / WEP)</h2>
+<table><tr><th>SSID</th><th>Security</th><th>Key type</th><th>Key / WPS method</th></tr>
+{ktrs}
+</table>
+<h2>Handshake / capture files</h2>
+<table><tr><th>File</th><th>Size (bytes)</th><th>Modified</th><th>Path</th></tr>
+{htrs}
 </table>
 </body></html>"""
         path.write_text(html_doc, encoding="utf-8")
