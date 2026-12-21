@@ -1064,6 +1064,8 @@ def widget():
             root.iconphoto(True, tk.PhotoImage(file=str(icon)))
     except Exception:
         pass
+    from wardriver_lite_access import install_hidden_menu
+    install_hidden_menu(root, APP_VERSION if "APP_VERSION" in globals() else "0.0.11")
     root.attributes("-topmost", True)
     root.resizable(False, False)
     root.configure(bg="#101820")
