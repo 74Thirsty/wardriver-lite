@@ -1127,62 +1127,242 @@ def tui(stdscr):
     atomic_save(config)
 
 def widget():
-    """Launch the optional compact Tk desktop signal widget. Tkinter is imported lazily so headless systems can still use the terminal interface; the widget polls local connection details and exits without changing wireless configuration."""
+    """Launch the full desktop wireless-visibility console. The Tk interface is deliberately read-only: it displays local adapter state and nearby-network metadata without initiating connections, changing radio settings, or launching audit utilities."""
     try:
         import tkinter as tk
+        from tkinter import ttk
     except ImportError:
         print("Tkinter is not installed. Install your distro's python3-tk package to use --widget.")
         return 2
+
     config = discover(load_config())
-    atomic_save(config)
     root = tk.Tk()
-    root.title("Wi-Fi Hunter")
-    try:
-        icon = Path(__file__).resolve().parent / "wardriver_lite" / "icon.png"
-        if not icon.is_file():
-            icon = Path(__file__).resolve().parent / "icon_generated.png"
-        if icon.is_file():
-            root.iconphoto(True, tk.PhotoImage(file=str(icon)))
-    except Exception:
-        pass
-    root.attributes("-topmost", True)
-    root.resizable(False, False)
-    root.configure(bg="#101820")
-    title = tk.Label(root, text="WI-FI HUNTER", fg="#7dd3fc", bg="#101820",
-                     font=("DejaVu Sans", 9, "bold"))
-    title.pack(padx=12, pady=(9, 2), anchor="w")
-    meter_frame = tk.Frame(root, bg="#101820")
-    meter_frame.pack(padx=12, anchor="w")
-    meter_segments = []
-    for i in range(12):
-        color = "#ef4444" if i < 4 else "#eab308" if i < 8 else "#22c55e"
-        label = tk.Label(meter_frame, text="░", fg=color, bg="#101820",
-                         font=("DejaVu Sans Mono", 17, "bold"))
-        label.pack(side="left")
-        meter_segments.append(label)
-    detail_label = tk.Label(root, text="Waiting for connection…", fg="#e5e7eb",
-                            bg="#101820", font=("DejaVu Sans", 9))
-    detail_label.pack(padx=12, pady=(2, 9), anchor="w")
-    def tick():
-        nonlocal config
-        config = discover(config)
-        live = live_details(wifi_device(config))
-        dbm = live["signal_dbm"]
+    root.title("WARDRIVER LITE // FIELD CONSOLE")
+    root.geometry("1040x720")
+    root.minsize(820, 580)
+    root.configure(bg="#07111f")
+
+    # Palette: deep-space surfaces, restrained cyan telemetry, and clear signal states.
+    C = {
+        "bg": "#07111f", "panel": "#0d1b2b", "panel2": "#102338",
+        "line": "#1b3b52", "cyan": "#55e6ff", "blue": "#65a8ff",
+        "text": "#e7f4ff", "muted": "#86a4ba", "green": "#5cf2b0",
+        "yellow": "#ffd166", "red": "#ff647c", "selected": "#15364b",
+    }
+    root.option_add("*Font", "DejaVu Sans 10")
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure("Treeview", background=C["panel"], foreground=C["text"],
+                    fieldbackground=C["panel"], borderwidth=0, rowheight=30,
+                    font=("DejaVu Sans", 10))
+    style.configure("Treeview.Heading", background=C["panel2"], foreground=C["cyan"],
+                    relief="flat", font=("DejaVu Sans", 9, "bold"))
+    style.map("Treeview", background=[("selected", C["selected"])],
+              foreground=[("selected", C["text"])])
+    style.configure("Vertical.TScrollbar", background=C["panel2"],
+                    troughcolor=C["bg"], bordercolor=C["bg"], arrowcolor=C["cyan"])
+
+    shell = tk.Frame(root, bg=C["bg"])
+    shell.pack(fill="both", expand=True, padx=22, pady=18)
+
+    header = tk.Frame(shell, bg=C["bg"])
+    header.pack(fill="x", pady=(0, 16))
+    brand = tk.Frame(header, bg=C["bg"])
+    brand.pack(side="left", fill="x", expand=True)
+    tk.Label(brand, text="WARDRIVER", bg=C["bg"], fg=C["cyan"],
+             font=("DejaVu Sans", 23, "bold")).pack(anchor="w")
+    tk.Label(brand, text="L I T E   /   W I R E L E S S   S I T U A T I O N   C O N S O L E",
+             bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 8)).pack(anchor="w", pady=(1, 0))
+    live_badge = tk.Label(header, text="●  LOCAL TELEMETRY", bg=C["bg"], fg=C["green"],
+                          font=("DejaVu Sans Mono", 9, "bold"))
+    live_badge.pack(side="right", anchor="center")
+
+    def panel(parent, title, subtitle=None):
+        frame = tk.Frame(parent, bg=C["panel"], highlightbackground=C["line"],
+                         highlightthickness=1, bd=0)
+        top = tk.Frame(frame, bg=C["panel"])
+        top.pack(fill="x", padx=15, pady=(12, 7))
+        tk.Label(top, text=title.upper(), bg=C["panel"], fg=C["cyan"],
+                 font=("DejaVu Sans Mono", 9, "bold")).pack(side="left")
+        if subtitle:
+            tk.Label(top, text=subtitle, bg=C["panel"], fg=C["muted"],
+                     font=("DejaVu Sans", 8)).pack(side="right")
+        return frame
+
+    cards = tk.Frame(shell, bg=C["bg"])
+    cards.pack(fill="x", pady=(0, 12))
+    cards.grid_columnconfigure((0, 1, 2), weight=1, uniform="metric")
+
+    def metric_card(column, label, value, accent):
+        card = tk.Frame(cards, bg=C["panel"], highlightbackground=C["line"], highlightthickness=1)
+        card.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 6, 0 if column == 2 else 6))
+        tk.Label(card, text=label, bg=C["panel"], fg=C["muted"],
+                 font=("DejaVu Sans Mono", 8, "bold")).pack(anchor="w", padx=13, pady=(10, 2))
+        value_label = tk.Label(card, text=value, bg=C["panel"], fg=accent,
+                               font=("DejaVu Sans", 18, "bold"))
+        value_label.pack(anchor="w", padx=13, pady=(0, 10))
+        return value_label
+
+    signal_metric = metric_card(0, "SIGNAL STRENGTH", "— dBm", C["green"])
+    network_metric = metric_card(1, "VISIBLE NETWORKS", "0", C["blue"])
+    adapter_metric = metric_card(2, "ACTIVE INTERFACE", "Searching…", C["cyan"])
+
+    middle = tk.Frame(shell, bg=C["bg"])
+    middle.pack(fill="x", pady=(0, 12))
+    middle.grid_columnconfigure(0, weight=3, uniform="upper")
+    middle.grid_columnconfigure(1, weight=2, uniform="upper")
+
+    signal_panel = panel(middle, "Live RF telemetry", "AUTO-REFRESH")
+    signal_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+    signal_body = tk.Frame(signal_panel, bg=C["panel"])
+    signal_body.pack(fill="both", expand=True, padx=15, pady=(0, 13))
+    signal_canvas = tk.Canvas(signal_body, height=82, bg=C["panel"], highlightthickness=0)
+    signal_canvas.pack(fill="x")
+    signal_detail = tk.Label(signal_body, text="Waiting for adapter telemetry…",
+                             bg=C["panel"], fg=C["muted"], anchor="w",
+                             font=("DejaVu Sans Mono", 9))
+    signal_detail.pack(fill="x", pady=(5, 0))
+
+    adapter_panel = panel(middle, "Adapter diagnostics", "LOCAL HOST")
+    adapter_panel.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+    adapter_body = tk.Frame(adapter_panel, bg=C["panel"])
+    adapter_body.pack(fill="both", expand=True, padx=15, pady=(0, 12))
+    adapter_value = tk.Label(adapter_body, text="Interface     —\nSSID          —\nIPv4          —\nGateway       —\nTX power      —",
+                             justify="left", anchor="w", bg=C["panel"], fg=C["text"],
+                             font=("DejaVu Sans Mono", 9), height=5)
+    adapter_value.pack(fill="both", expand=True)
+
+    network_panel = panel(shell, "Nearby wireless environment",
+                          "DISCOVERY METADATA  •  STRONGEST FIRST")
+    network_panel.pack(fill="both", expand=True)
+    table_wrap = tk.Frame(network_panel, bg=C["panel"])
+    table_wrap.pack(fill="both", expand=True, padx=12, pady=(0, 10))
+    columns = ("ssid", "channel", "frequency", "signal", "security")
+    table = ttk.Treeview(table_wrap, columns=columns, show="headings", selectmode="browse")
+    headings = {"ssid": ("NETWORK / SSID", 360), "channel": ("CH", 65),
+                "frequency": ("FREQUENCY", 115), "signal": ("SIGNAL", 100),
+                "security": ("SECURITY", 150)}
+    for key, (label, width) in headings.items():
+        table.heading(key, text=label)
+        table.column(key, width=width, minwidth=55,
+                     anchor="w" if key in ("ssid", "security") else "center",
+                     stretch=(key == "ssid"))
+    scrollbar = ttk.Scrollbar(table_wrap, orient="vertical", command=table.yview)
+    table.configure(yscrollcommand=scrollbar.set)
+    table.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
+    table.tag_configure("strong", foreground=C["green"])
+    table.tag_configure("fair", foreground=C["yellow"])
+    table.tag_configure("weak", foreground=C["red"])
+    table.tag_configure("connected", background="#123246")
+
+    footer = tk.Frame(shell, bg=C["bg"])
+    footer.pack(fill="x", pady=(12, 0))
+    status = tk.Label(footer, text="INITIALIZING LOCAL DISCOVERY…", bg=C["bg"],
+                      fg=C["muted"], anchor="w", font=("DejaVu Sans Mono", 8))
+    status.pack(side="left", fill="x", expand=True)
+
+    def action_button(label, command, primary=False):
+        return tk.Button(footer, text=label, command=command,
+                         bg=C["cyan"] if primary else C["panel2"],
+                         fg=C["bg"] if primary else C["text"],
+                         activebackground=C["blue"], activeforeground=C["bg"],
+                         relief="flat", bd=0, padx=14, pady=8,
+                         font=("DejaVu Sans Mono", 8, "bold"), cursor="hand2")
+
+    last_scan = [0.0]
+    cached_networks = []
+
+    def draw_signal(dbm):
+        signal_canvas.delete("all")
+        width = max(300, signal_canvas.winfo_width())
+        baseline = 53
+        signal_canvas.create_text(0, 8, anchor="w", text="SIGNAL QUALITY",
+                                  fill=C["muted"], font=("DejaVu Sans Mono", 8, "bold"))
+        signal_canvas.create_text(width, 8, anchor="e", text="LIVE",
+                                  fill=C["green"], font=("DejaVu Sans Mono", 8, "bold"))
+        x0, y0, x1, y1 = 0, 25, width, baseline
+        signal_canvas.create_rectangle(x0, y0, x1, y1, fill=C["panel2"], outline="")
         if dbm is None:
-            for i, segment in enumerate(meter_segments):
-                segment.config(text="░")
-            detail_label.config(text="Not connected")
-        else:
-            width = len(meter_segments)
-            filled = max(0, min(width, round(width * max(0, min(1, (dbm + 100) / 50)))))
-            for i, segment in enumerate(meter_segments):
-                color = "#ef4444" if i < 4 else "#eab308" if i < 8 else "#22c55e"
-                segment.config(text="█" if i < filled else "░", fg=color)
-            txp = live.get('txpower_dbm')
-            txp_text = "" if txp is None else f"  •  TX {txp:g} dBm"
-            detail_label.config(text=f"{live.get('ssid') or 'Connected'}  •  {dbm} dBm{txp_text}")
-        root.after(2000, tick)
-    tick()
+            signal_canvas.create_text(8, 39, anchor="w", text="NO ACTIVE LINK",
+                                      fill=C["muted"], font=("DejaVu Sans Mono", 9))
+            return
+        ratio = max(0.0, min(1.0, (dbm + 100.0) / 50.0))
+        fill = int(width * ratio)
+        accent = C["green"] if dbm >= -55 else C["yellow"] if dbm >= -70 else C["red"]
+        if fill:
+            signal_canvas.create_rectangle(0, y0, fill, y1, fill=accent, outline="")
+        signal_canvas.create_text(width - 8, 39, anchor="e", text=f"{dbm} dBm",
+                                  fill=C["text"], font=("DejaVu Sans Mono", 10, "bold"))
+        for tick in range(1, 10):
+            x = width * tick / 10
+            signal_canvas.create_line(x, 25, x, 53, fill=C["bg"])
+
+    def selected_network(_event=None):
+        chosen = table.selection()
+        if not chosen:
+            return
+        item = table.item(chosen[0], "values")
+        status.config(text=f"SELECTED  //  {item[0]}   •   CHANNEL {item[1]}   •   {item[3]}% SIGNAL")
+
+    table.bind("<<TreeviewSelect>>", selected_network)
+
+    def refresh(scan=False):
+        nonlocal config
+        global_placeholder = None
+        try:
+            if scan or not cached_networks:
+                found, error = scan_networks()
+                cached_networks[:] = found
+                last_scan[0] = time.monotonic()
+                for network in found:
+                    remember_network(config, network)
+                config["history"]["last_scan_at"] = now()
+                atomic_save(config)
+                for row in table.get_children():
+                    table.delete(row)
+                for network in found:
+                    quality = network["signal_percent"]
+                    tag = "connected" if network["in_use"] else "strong" if quality >= 70 else "fair" if quality >= 40 else "weak"
+                    table.insert("", "end", values=(
+                        network["ssid"], network["channel"],
+                        network["frequency"], f"{quality}%", network["security"]),
+                        tags=(tag,))
+                network_metric.config(text=str(len(found)))
+                status.config(text=error.upper() if error else
+                              f"DISCOVERY COMPLETE  //  {len(found)} NETWORKS  //  LOCAL ONLY")
+            live = live_details(wifi_device(config))
+            iface = wifi_device(config) or "Unavailable"
+            dbm = live.get("signal_dbm")
+            signal_metric.config(text="— dBm" if dbm is None else f"{dbm} dBm",
+                                 fg=C["muted"] if dbm is None else
+                                 C["green"] if dbm >= -55 else C["yellow"] if dbm >= -70 else C["red"])
+            adapter_metric.config(text=iface)
+            draw_signal(dbm)
+            txp = live.get("txpower_dbm")
+            adapter_value.config(text=(
+                f"Interface     {iface}\n"
+                f"SSID          {live.get('ssid') or 'Not connected'}\n"
+                f"IPv4          {', '.join(live.get('ipv4', [])) or '—'}\n"
+                f"Gateway       {live.get('gateway') or '—'}\n"
+                f"TX power      {'—' if txp is None else f'{txp:g} dBm'}"))
+            if not scan and not cached_networks:
+                status.config(text="NO NETWORKS REPORTED  //  CHECK ADAPTER OR NETWORKMANAGER")
+        except Exception as exc:
+            status.config(text=f"TELEMETRY ERROR  //  {str(exc)[:120]}")
+        root.after(3000, refresh)
+
+    def rescan():
+        status.config(text="SCANNING  //  REQUESTING NETWORKMANAGER DISCOVERY…")
+        root.update_idletasks()
+        refresh(scan=True)
+
+    action_button("↻  RESCAN", rescan, primary=True).pack(side="right", padx=(8, 0))
+    action_button("REFRESH", lambda: refresh(scan=False)).pack(side="right")
+    tk.Label(footer, text="AUTHORIZED LOCAL VISIBILITY  •  NO ACTIVE AUDIT",
+             bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 7)).pack(side="right", padx=12)
+
+    root.after(150, lambda: refresh(scan=True))
     root.mainloop()
     return 0
 
@@ -1190,7 +1370,7 @@ def main():
     """Parse command-line options and select the terminal or desktop-widget entry point. Keep startup validation centralized here so importing the module for tests or other application components has no immediate system side effects."""
     parser = argparse.ArgumentParser(
         description="Parrot/Linux wireless TUI and live signal widget",
-        epilog="Desktop widget: python3 wifi_hunter.py --widget")
+        epilog="Desktop console: python3 wardriver-lite.py --widget")
     parser.add_argument("--widget", action="store_true", help="open compact desktop signal meter")
     args = parser.parse_args()
     if args.widget:
