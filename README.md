@@ -35,10 +35,10 @@ Press **A** in the TUI to ask the advisor a question. AI requests are disabled u
 Example environment configuration (set these in the shell before launching Wardriver Lite):
 
 ```bash
-export WARDIVER_AI_API_KEY="your-provider-api-key"
-export WARDIVER_AI_MODEL="gpt-4.1-mini"
+export WARDRIVER_AI_API_KEY="your-provider-api-key"
+export WARDRIVER_AI_MODEL="gpt-4.1-mini"
 # Optional OpenAI-compatible HTTPS endpoint:
-export WARDIVER_AI_BASE_URL="https://api.openai.com/v1/chat/completions"
+export WARDRIVER_AI_BASE_URL="https://api.openai.com/v1/chat/completions"
 python3 wardriver.py
 ```
 
