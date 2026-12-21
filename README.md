@@ -103,6 +103,18 @@ export WARDRIVER_AI_BASE_URL="https://api.openai.com/v1/chat/completions"
 python3 wardriver.py
 ```
 
+Free local option (no API key, no cost) using Ollama:
+
+```bash
+# Install and start Ollama, then pull a model:
+#   ollama pull tinyllama
+export WARDRIVER_AI_BASE_URL="http://127.0.0.1:11434/v1/chat/completions"
+export WARDRIVER_AI_MODEL="tinyllama"
+python3 wardriver.py
+```
+
+Local loopback providers do not require an API key and do not need HTTPS.
+
 The advisor uses an OpenAI-compatible Chat Completions request. It sends the typed question and a minimized aggregate summary: network count, broad security-category counts, signal statistics, and whether selected link fields are available. It does not send SSIDs, BSSIDs, MAC/IP addresses, saved credentials, raw scan rows, or capture contents. The endpoint must use HTTPS. Provider availability, model access, billing, and compatibility depend on the operator's account and provider configuration.
 
 The AI feature is advisory only. It is not an autonomous agent and cannot change network settings, run local tools, connect to access points, or initiate scans.

@@ -142,9 +142,10 @@ def open_tool_workspace(parent, config, palette, *, discover_fn, wifi_device_fn,
     def do_ai():
         if not ai_configured_fn():
             show("AI ADVISOR NOT CONFIGURED",
-                 "No AI request was sent. Set WARDRIVER_AI_API_KEY in the process "
-                 "environment before launching Wardriver. The key is not stored in "
-                 "the application configuration.")
+                 "No AI request was sent. Set WARDRIVER_AI_API_KEY, or point "
+                 "WARDRIVER_AI_BASE_URL at a local provider such as Ollama, "
+                 "before launching Wardriver. The key is not stored in the "
+                 "application configuration.")
             return
         question = simpledialog.askstring(
             "AI network-health advisor",

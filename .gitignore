@@ -13,3 +13,6 @@ __pycache__/
 .DS_Store
 Thumbs.db
 *.swp
+
+# Build artifacts
+wardriver_lite.egg-info/

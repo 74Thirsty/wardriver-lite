@@ -51,6 +51,10 @@ from wardriver_integrations import (
 )
 from proxy_workspace import open_proxy_workspace
 from tool_workspace import open_tool_workspace
+try:
+    import wardriver_assessment as assessment
+except Exception:  # pragma: no cover
+    assessment = None
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "wifi_hunter.json"
@@ -249,9 +253,6 @@ def live_details(iface):
     out, _, _ = run(["ip", "-o", "address", "show", "dev", iface])
     for line in out.splitlines():
         parts = line.split()
-        if "link/ether" in parts:
-            try: data["mac"] = parts[parts.index("link/ether") + 1]
-            except IndexError: pass
         for family in ("inet", "inet6"):
             if family in parts:
                 try:
@@ -730,6 +731,19 @@ def export_report(config, iface, networks, live):
                      _html.escape(str(h.get("size", ""))) + "</td><td>" +
                      _html.escape(str(h.get("modified", ""))) + "</td><td>" +
                      _html.escape(str(h.get("path", ""))) + "</td></tr>")
+        ftrs = ""
+        try:
+            _findings = assessment.assess_networks(rows) if assessment else []
+        except Exception:
+            _findings = []
+        for f in _findings[:500]:
+            ev = f.get("evidence", {})
+            ev_text = ", ".join(f"{k}={v}" for k, v in (ev.items() if isinstance(ev, dict) else []))
+            ftrs += ("<tr><td>" + _html.escape(str(f.get("severity", "")).upper()) + "</td><td>" +
+                     _html.escape(str(f.get("id", ""))) + "</td><td>" +
+                     _html.escape(str(f.get("title", ""))) + "</td><td>" +
+                     _html.escape(ev_text) + "</td><td>" +
+                     _html.escape(str(f.get("recommendation", ""))) + "</td></tr>")
         favicon_href = ""
         for cand in (Path(__file__).resolve().parent / "icon_generated.png",
                      Path(__file__).resolve().parent / "wardriver_lite" / "icon.png",
@@ -773,6 +787,10 @@ def export_report(config, iface, networks, live):
 <h2>Handshake / capture files</h2>
 <table><tr><th>File</th><th>Size (bytes)</th><th>Modified</th><th>Path</th></tr>
 {htrs}
+</table>
+<h2>Defensive assessment findings</h2>
+<table><tr><th>Severity</th><th>ID</th><th>Finding</th><th>Evidence</th><th>Recommendation</th></tr>
+{ftrs or "<tr><td colspan=5>No findings.</td></tr>"}
 </table>
 </body></html>"""
         path.write_text(html_doc, encoding="utf-8")
@@ -911,7 +929,7 @@ def tui(stdscr):
         safe_add(stdscr, 4, 3, f"SSID: {live.get('ssid') or 'Not connected'}")
         safe_add(stdscr, 4, w // 2, f"BSSID: {live.get('bssid') or '—'}")
         safe_add(stdscr, 5, 3, f"Driver: {live.get('driver') or 'Unknown'}", curses.A_BOLD)
-        safe_add(stdscr, 6, 3, f"Firmware: {live.get('firmware') or '—'}")
+        safe_add(stdscr, 6, 3, f"Firmware: {live.get('firmware') or '—'}    Channel: {live.get('channel') or '—'}    Freq: {live.get('frequency') or '—'}")
         safe_add(stdscr, 5, w // 2, f"IPv4: {', '.join(live['ipv4']) or '—'}")
         draw_box(stdscr, 8, 1, 5, w - 2, "LIVE SIGNAL  •  TUNER METER")
         draw_signal_meter(stdscr, 9, 3, live["signal_dbm"], 24)

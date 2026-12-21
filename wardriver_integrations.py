@@ -37,6 +37,17 @@ TOOL_CANDIDATES = {
 DEFAULT_AI_BASE_URL = "https://api.openai.com/v1/chat/completions"
 DEFAULT_AI_MODEL = "gpt-4.1-mini"
 AI_TIMEOUT_SECONDS = 25
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _is_local_url(url: str) -> bool:
+    """Return True when url points at a loopback address (no TLS required)."""
+    try:
+        from urllib.parse import urlparse
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in LOCAL_HOSTS
 
 
 def _version_for(executable: str) -> str:
@@ -136,8 +147,15 @@ def summarize_networks(networks: list[dict[str, Any]],
 
 
 def ai_is_configured() -> bool:
-    """Return whether the operator explicitly configured an AI API key."""
-    return bool(os.environ.get("WARDRIVER_AI_API_KEY", "").strip())
+    """Return whether AI advice can run.
+
+    A remote HTTPS provider needs an API key. A local loopback provider
+    (such as a free Ollama instance) needs no key.
+    """
+    if os.environ.get("WARDRIVER_AI_API_KEY", "").strip():
+        return True
+    base_url = os.environ.get("WARDRIVER_AI_BASE_URL", "").strip()
+    return bool(base_url) and _is_local_url(base_url)
 
 
 def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
@@ -150,18 +168,26 @@ def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
     returns a human-readable error rather than raising transport exceptions.
     """
     api_key = os.environ.get("WARDRIVER_AI_API_KEY", "").strip()
-    if not api_key:
+    base_url = os.environ.get("WARDRIVER_AI_BASE_URL", DEFAULT_AI_BASE_URL).strip()
+    local = _is_local_url(base_url)
+    if not api_key and not local:
         return ("AI advisor is not configured. Set WARDRIVER_AI_API_KEY in the "
-                "process environment; the key is never saved in app config.")
+                "process environment, or point WARDRIVER_AI_BASE_URL at a local "
+                "provider such as Ollama; the key is never saved in app config.")
     question = (question or "").strip()
     if not question:
         return "Enter a question for the AI advisor."
     if len(question) > 2000:
         return "Question is too long (maximum 2,000 characters)."
 
-    base_url = os.environ.get("WARDRIVER_AI_BASE_URL", DEFAULT_AI_BASE_URL).strip()
     model = os.environ.get("WARDRIVER_AI_MODEL", DEFAULT_AI_MODEL).strip()
-    if not base_url.startswith("https://"):
+    # Default model for a local Ollama instance when none is configured.
+    if local and not os.environ.get("WARDRIVER_AI_MODEL", "").strip() and model == DEFAULT_AI_MODEL:
+        model = "tinyllama"
+    if local:
+        if not (base_url.startswith("http://") or base_url.startswith("https://")):
+            return "AI endpoint must use HTTP or HTTPS."
+    elif not base_url.startswith("https://"):
         return "AI endpoint must use HTTPS."
     payload = {
         "model": model,
@@ -188,13 +214,13 @@ def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
             },
         ],
     }
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     request = urllib.request.Request(
         base_url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
+        headers=headers,
         method="POST",
     )
     try:

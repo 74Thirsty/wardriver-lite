@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wardriver-lite"
+version = "0.0.11"
+description = "Lightweight Wi-Fi discovery, signal diagnostics, and local tool inventory for Parrot OS and Linux."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+wardriver = "wardriver:main"
+
+[tool.setuptools]
+py-modules = [
+    "wardriver",
+    "wardriver_integrations",
+    "wardriver_assessment",
+    "tool_workspace",
+    "proxy_chain",
+    "proxy_workspace",
+]
