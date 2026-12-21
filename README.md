@@ -7,4 +7,57 @@
 </p>
 
 # WIRELESS DISCOVERY / SIGNAL INTELLIGENCE / NETWORK VISIBILITY
-*Lightweight Wi-Fi scanning and signal tuning for Parrot OS and Linux.*
+
+Lightweight Wi-Fi discovery, signal diagnostics, local tool inventory, and optional AI-assisted defensive guidance for Parrot OS and Linux.
+
+## Run
+
+```bash
+python3 wardriver.py
+python3 wardriver.py --widget
+```
+
+The terminal interface requires NetworkManager's `nmcli`. The desktop signal widget additionally requires Tkinter.
+
+## Hashcat and HCXTools inventory
+
+Wardriver Lite detects the presence and version banner of these local executables:
+
+- Hashcat: `hashcat`
+- HCXTools: `hcxdumptool`, `hcxpcapngtool`, `hcxhashtool`, and `hcxlabtool`
+
+Press **I** in the TUI to display the inventory summary. Detection uses executable lookup and a bounded `--version` query only. The application does not parse capture files, launch packet capture, invoke Hashcat modes, or perform password recovery/cracking. A detected executable is not proof that its driver, hardware backend, or optional dependencies are functional.
+
+## Optional AI network-health advisor
+
+Press **A** in the TUI to ask the advisor a question. AI requests are disabled unless an API key is explicitly supplied in the process environment. No key is stored in `wifi_hunter.json`.
+
+Example environment configuration (set these in the shell before launching Wardriver Lite):
+
+```bash
+export WARDIVER_AI_API_KEY="your-provider-api-key"
+export WARDIVER_AI_MODEL="gpt-4.1-mini"
+# Optional OpenAI-compatible HTTPS endpoint:
+export WARDIVER_AI_BASE_URL="https://api.openai.com/v1/chat/completions"
+python3 wardriver.py
+```
+
+The advisor uses an OpenAI-compatible Chat Completions request. It sends the typed question and a minimized aggregate summary: network count, broad security-category counts, signal statistics, and whether selected link fields are available. It does not send SSIDs, BSSIDs, MAC/IP addresses, saved credentials, raw scan rows, or capture contents. The endpoint must use HTTPS. Provider availability, model access, billing, and compatibility depend on the operator's account and provider configuration.
+
+The AI feature is advisory only. It is not an autonomous agent and cannot change network settings, run local tools, connect to access points, or initiate scans.
+
+## Privacy and operational boundaries
+
+- Network discovery uses the local NetworkManager installation.
+- External wireless/security utilities are inventoried, not automatically launched.
+- AI is opt-in and requires an environment-provided API key.
+- Do not place API keys in source files, JSON configuration, issue reports, or screenshots.
+- Use the application only on networks and equipment you own or are authorized to administer.
+
+## Development and tests
+
+The integrations module uses only the Python standard library. Run the unit tests with:
+
+```bash
+python3 -m unittest discover -s tests -v
+```
