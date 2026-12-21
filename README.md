@@ -46,6 +46,38 @@ The advisor uses an OpenAI-compatible Chat Completions request. It sends the typ
 
 The AI feature is advisory only. It is not an autonomous agent and cannot change network settings, run local tools, connect to access points, or initiate scans.
 
+## Integrated desktop tools
+
+The desktop widget exposes an **INTEGRATED TOOLS** workspace. It calls the
+application's existing local diagnostic functions and reports their results:
+
+| Tool / capability | Actual integration |
+|---|---|
+| NetworkManager / Wi-Fi adapter details | Operational local discovery and live adapter diagnostics |
+| Ping | Operational bounded diagnostic to the configured test target |
+| Traceroute / tracepath | Operational bounded route diagnostic |
+| DNS cache refresh | Operational local action; asks for confirmation first |
+| Hashcat / HCXTools | Read-only executable/version inventory only |
+| Other listed wireless/security utilities | Presence inventory only; never launched by Wardriver |
+| AI network-health advisor | Operational, optional; requires an environment API key and sends only the documented minimized aggregate summary |
+| Proxy Command | Local profile management and individual endpoint reachability checks; not an active tunnel |
+
+Long-running diagnostics are dispatched away from the Tkinter event loop so the
+window can remain responsive. DNS refresh requires an explicit confirmation.
+The AI advisor requires a question from the operator; without a configured key,
+no request is sent.
+
+**Integration terminology:** “Operational” means Wardriver invokes the tool or
+local function and handles its result. “Inventory only” means Wardriver checks
+whether an executable exists (and, for Hashcat/HCXTools, reads a version banner).
+Inventory-only entries are not usable actions and must not be represented as
+integrated diagnostics.
+
+Wireless auditing, packet capture, injection/deauthentication, password
+recovery, and cracking workflows are not launched or exposed as actions by this
+workspace. Use only networks and equipment you own or are authorized to
+administer.
+
 ## Proxy Command workspace
 
 Open the desktop widget and choose **PROXY COMMAND** to create named local
