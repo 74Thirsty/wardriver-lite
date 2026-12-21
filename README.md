@@ -48,31 +48,7 @@ This opens the keyboard-driven curses interface in the terminal. It requires Net
 
 Run the command from the project directory. The graphical and terminal interfaces are two entry points into the same application; choose the graphical command when you want the desktop version.
 
-## Install dependencies
-
-On Parrot OS, Debian, or Ubuntu, install the core system dependencies with:
-
-```bash
-chmod +x install-dependencies.sh
-./install-dependencies.sh
-```
-
-The installer reads the Debian package list in `requirements-system.txt` and
-installs Python 3, Tkinter, NetworkManager, wireless-interface inspection,
-IP-route, ping, tracepath, and traceroute dependencies. It does not change
-network settings or issue explicit service-restart commands. Package installation
-may start services as required by the operating system. NetworkManager must be
-running for Wi-Fi discovery.
-
-`requirements.txt` is the pip requirements file. Wardriver currently uses
-only Python standard-library modules, so it intentionally contains no third-party
-pip packages. Do not run `pip install -r requirements-system.txt`; that file
-contains operating-system package names and is consumed by the installer.
-
-Hashcat/HCXTools and other wireless-audit utilities are deliberately excluded:
-they are inventory-only in Wardriver and are not required to run its supported
-features.
-## Install dependencies
+## Install dependencies and security tools
 
 On Parrot OS, Debian, or Ubuntu, install the application and defensive network-analysis dependencies:
 
