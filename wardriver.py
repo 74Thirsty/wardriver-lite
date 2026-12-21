@@ -50,6 +50,7 @@ from wardriver_integrations import (
     detect_hashcat_hcxtools,
 )
 from proxy_workspace import open_proxy_workspace
+from tool_workspace import open_tool_workspace
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "wifi_hunter.json"
@@ -1361,6 +1362,16 @@ def widget():
     action_button("↻  RESCAN", rescan, primary=True).pack(side="right", padx=(8, 0))
     action_button("PROXY COMMAND",
                   lambda: open_proxy_workspace(root, APP_DIR / "proxy_profiles.json", C)).pack(side="right", padx=(8, 0))
+    action_button("INTEGRATED TOOLS", lambda: open_tool_workspace(
+        root, config, C,
+        discover_fn=discover, wifi_device_fn=wifi_device,
+        live_details_fn=live_details, ping_fn=ping_test,
+        traceroute_fn=traceroute_test, refresh_dns_fn=refresh_dns,
+        detect_integrations_fn=detect_hashcat_hcxtools,
+        ai_configured_fn=ai_is_configured,
+        ai_advisor_fn=ask_ai_network_advisor,
+        networks_fn=lambda: list(cached_networks),
+    )).pack(side="right", padx=(8, 0))
     action_button("REFRESH", lambda: refresh(scan=False)).pack(side="right")
     tk.Label(footer, text="AUTHORIZED LOCAL VISIBILITY  •  NO ACTIVE AUDIT",
              bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 7)).pack(side="right", padx=12)
