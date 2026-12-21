@@ -12,8 +12,8 @@ This module provides two deliberately narrow integrations:
   metadata, never passwords, saved profiles, capture contents, SSIDs, BSSIDs,
   MAC addresses, IP addresses, or raw scan records.
 
-AI access is disabled unless WARDIVER_AI_API_KEY is present. The endpoint and
-model can be configured with WARDIVER_AI_BASE_URL and WARDIVER_AI_MODEL.
+AI access is disabled unless WARDRIVER_AI_API_KEY is present. The endpoint and
+model can be configured with WARDRIVER_AI_BASE_URL and WARDRIVER_AI_MODEL.
 The API key is read only from the process environment and is never persisted.
 """
 from __future__ import annotations
@@ -137,7 +137,7 @@ def summarize_networks(networks: list[dict[str, Any]],
 
 def ai_is_configured() -> bool:
     """Return whether the operator explicitly configured an AI API key."""
-    return bool(os.environ.get("WARDIVER_AI_API_KEY", "").strip())
+    return bool(os.environ.get("WARDRIVER_AI_API_KEY", "").strip())
 
 
 def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
@@ -149,9 +149,9 @@ def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
     secrets. The request is explicit and opt-in, bounded by a timeout, and
     returns a human-readable error rather than raising transport exceptions.
     """
-    api_key = os.environ.get("WARDIVER_AI_API_KEY", "").strip()
+    api_key = os.environ.get("WARDRIVER_AI_API_KEY", "").strip()
     if not api_key:
-        return ("AI advisor is not configured. Set WARDIVER_AI_API_KEY in the "
+        return ("AI advisor is not configured. Set WARDRIVER_AI_API_KEY in the "
                 "process environment; the key is never saved in app config.")
     question = (question or "").strip()
     if not question:
@@ -159,8 +159,8 @@ def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
     if len(question) > 2000:
         return "Question is too long (maximum 2,000 characters)."
 
-    base_url = os.environ.get("WARDIVER_AI_BASE_URL", DEFAULT_AI_BASE_URL).strip()
-    model = os.environ.get("WARDIVER_AI_MODEL", DEFAULT_AI_MODEL).strip()
+    base_url = os.environ.get("WARDRIVER_AI_BASE_URL", DEFAULT_AI_BASE_URL).strip()
+    model = os.environ.get("WARDRIVER_AI_MODEL", DEFAULT_AI_MODEL).strip()
     if not base_url.startswith("https://"):
         return "AI endpoint must use HTTPS."
     payload = {
