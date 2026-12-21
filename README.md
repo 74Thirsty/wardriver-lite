@@ -102,6 +102,8 @@ The native installer includes its own Java runtime. Wardriver checks for the `bu
 
 Use these tools only on systems and networks you own or are explicitly authorized to assess.
 
+
+Adapter diagnostics show the active wireless driver's name and firmware version when `ethtool` and driver metadata are available. The interface's MAC address is not presented as a headline diagnostic; the TUI now shows the driver and firmware instead.
 ## Hashcat and HCXTools inventory
 
 Wardriver Lite detects the presence and version banner of these local executables:
