@@ -44,6 +44,12 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from wardriver_integrations import (
+    ai_is_configured,
+    ask_ai_network_advisor,
+    detect_hashcat_hcxtools,
+)
+
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "wifi_hunter.json"
 REFRESH_SECONDS = 2.0
@@ -879,7 +885,7 @@ def tui(stdscr):
             attr = curses.A_REVERSE if i == selected else (curses.color_pair(1) if n["signal_percent"] >= 70 else curses.color_pair(2) if n["signal_percent"] >= 40 else curses.color_pair(3))
             safe_add(stdscr, row, 3, line, attr)
         safe_add(stdscr, h - 4, 2,
-                 "M monitor  D DNS  P ping  T trace  N rename  O NM restart  W wpa restart  ? help  Q quit",
+                 "I tool inventory  A AI advisor  M monitor  D DNS  P ping  T trace  ? help  Q quit",
                  curses.A_DIM)
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
@@ -923,6 +929,34 @@ def tui(stdscr):
             last_scan = time.monotonic()
             for n in networks: remember_network(config, n)
             atomic_save(config)
+        elif key in (ord("i"), ord("I")):
+            inventory = detect_hashcat_hcxtools()
+            installed = [name for name, item in inventory.items()
+                         if item["status"] == "installed"]
+            message = ("Hashcat/HCXTools installed: " + ", ".join(installed)
+                       if installed else "Hashcat/HCXTools inventory: none detected")
+        elif key in (ord("a"), ord("A")):
+            prompt = "AI advisor question (Enter to submit, Esc to cancel): "
+            safe_add(stdscr, h - 3, 2, " " * (w - 4))
+            safe_add(stdscr, h - 3, 2, prompt, curses.A_BOLD)
+            stdscr.refresh()
+            curses.echo()
+            try:
+                raw_question = stdscr.getstr(h - 3, min(w - 3, len(prompt) + 2), 2000)
+                question = raw_question.decode("utf-8", errors="replace").strip()
+            finally:
+                curses.noecho()
+            if not question:
+                message = "AI advisor request cancelled."
+            elif not ai_is_configured():
+                message = ("AI advisor disabled: set WARDIVER_AI_API_KEY in the "
+                           "environment; no key is stored by Wardriver Lite.")
+            else:
+                message = "AI advisor is reviewing privacy-minimized network statistics…"
+                stdscr.refresh()
+                live = live_details(wifi_device(config))
+                result = ask_ai_network_advisor(question, networks, live)
+                message = "AI: " + result.replace("\\n", " ")[:max(40, w - 8)]
         elif key in (ord("d"), ord("D")):
             ok, result = refresh_dns()
             message = ("DNS: " if ok else "DNS failed: ") + result
@@ -996,6 +1030,8 @@ def tui(stdscr):
                 "C             Connect to the selected network",
                 "S             Rescan nearby networks",
                 "R             Refresh adapter and installed-tool discovery",
+                "I             Show Hashcat/HCXTools presence and version inventory only",
+                "A             Ask the opt-in AI network-health advisor",
                 "E             Export a PDF/HTML report",
                 "+ / -         Raise or lower TX power (if supported)",
                 "M             Toggle monitor mode",
