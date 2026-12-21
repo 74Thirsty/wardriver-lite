@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 APP_VERSION = "0.0.11"
-TRIGGER = "*#HIDDEN MENU"
+TRIGGER = "freewifi"
 ITERATIONS = 600_000
 MAX_FAILURES = 5
 LOCK_SECONDS = 300
@@ -291,7 +291,7 @@ def install_hidden_menu(root: Any, app_version: str = APP_VERSION) -> None:
         if not char or len(char) != 1 or not char.isprintable():
             return
         buffer = (buffer + char)[-len(TRIGGER):]
-        if buffer.upper() == TRIGGER:
+        if buffer == TRIGGER:
             show_admin()
 
     root.bind_all("<KeyPress>", on_key, add="+")
