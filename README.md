@@ -83,7 +83,7 @@ application's existing local diagnostic functions and reports their results:
 | Tool / capability | Actual integration |
 |---|---|
 | NetworkManager / Wi-Fi adapter details | Operational local discovery and live adapter diagnostics |
-| Ping | Operational bounded diagnostic to the configured test target |
+| Ping | Operational bounded ping to the active network's default router/gateway (IPv4 preferred, IPv6 fallback) |
 | Traceroute / tracepath | Operational bounded route diagnostic |
 | DNS cache refresh | Operational local action; asks for confirmation first |
 | Hashcat / HCXTools | Read-only executable/version inventory only |
@@ -91,7 +91,7 @@ application's existing local diagnostic functions and reports their results:
 | AI network-health advisor | Operational, optional; requires an environment API key and sends only the documented minimized aggregate summary |
 | Proxy Command | Local profile management and individual endpoint reachability checks; not an active tunnel |
 
-Long-running diagnostics are dispatched away from the Tkinter event loop so the
+Ping and traceroute target the router gateway for the machine's active default route—not a hard-coded public DNS server. A subnet is not a single pingable host; the gateway is the local next hop. IPv4 is preferred, with IPv6 fallback. Long-running diagnostics are dispatched away from the Tkinter event loop so the
 window can remain responsive. DNS refresh requires an explicit confirmation.
 The AI advisor requires a question from the operator; without a configured key,
 no request is sent.
