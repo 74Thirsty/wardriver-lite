@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Wi-Fi Hunter — standalone Parrot/Linux wireless connection and information TUI.
+Wardriver Lite — standalone Parrot/Linux wireless connection and information TUI.
 
 Usage:
-  python3 wifi_hunter.py
+  python3 wardriver.py
   python3 wifi_hunter.py --widget
 
 Uses NetworkManager (nmcli) for scanning/connection and iw/ip for live details.
@@ -265,28 +265,6 @@ def set_txpower(iface, mode, dbm=None):
     return False, msg
 
 
-def toggle_monitor_mode(iface):
-    """Toggle the interface between managed and monitor mode."""
-    if not iface:
-        return False, "No Wi-Fi interface."
-    if not shutil.which("iw"):
-        return False, "iw is not installed."
-    out, _, _ = run(["iw", "dev", iface, "info"])
-    mode = "monitor" if "type monitor" in out else "managed"
-    target = "managed" if mode == "monitor" else "monitor"
-    for cmd in (["ip", "link", "set", iface, "down"],
-                ["iw", "dev", iface, "set", "type", target],
-                ["ip", "link", "set", iface, "up"]):
-        full = cmd
-        if os.geteuid() != 0 and shutil.which("pkexec"):
-            full = ["pkexec"] + cmd
-        o, e, rc = run(full, timeout=20)
-        if rc != 0:
-            msg = (e or o or "Failed to change mode.").strip()
-            return False, msg
-    return True, f"{iface} set to {target} mode."
-
-
 def refresh_dns():
     """Flush the local DNS cache."""
     tried = []
@@ -339,429 +317,83 @@ def traceroute_test():
     return rc == 0, f"{hops} hops; last: {last}"
 
 
-def rename_interface(iface, new_name):
-    """Rename a network interface (requires root)."""
-    if not iface:
-        return False, "No Wi-Fi interface."
-    if not new_name or len(new_name) > 15:
-        return False, "Name must be 1 to 15 characters."
-    if not all(c.isalnum() or c in "-_" for c in new_name):
-        return False, "Name may contain letters, numbers, dash, underscore."
-    if new_name == iface:
-        return False, "New name is the same."
-    for cmd in (["ip", "link", "set", iface, "down"],
-                ["ip", "link", "set", iface, "name", new_name],
-                ["ip", "link", "set", new_name, "up"]):
-        full = cmd
-        if os.geteuid() != 0 and shutil.which("pkexec"):
-            full = ["pkexec"] + cmd
-        o, e, rc = run(full, timeout=20)
-        if rc != 0:
-            msg = (e or o or "Failed to rename interface.").strip()
-            return False, msg
-    return True, f"Interface renamed to {new_name}."
-
-
-def restart_network_manager():
-    """Restart the NetworkManager service."""
-    if not shutil.which("systemctl"):
-        return False, "systemctl is not installed."
-    cmd = ["systemctl", "restart", "NetworkManager"]
-    full = cmd
-    if os.geteuid() != 0 and shutil.which("pkexec"):
-        full = ["pkexec"] + cmd
-    o, e, rc = run(full, timeout=30)
-    if rc == 0:
-        return True, "NetworkManager restarted."
-    return False, (e or o or "Failed to restart NetworkManager.").strip()[:160]
-
-
-def restart_wpa_supplicant():
-    """Restart the wpa_supplicant service."""
-    if not shutil.which("systemctl"):
-        return False, "systemctl is not installed."
-    cmd = ["systemctl", "restart", "wpa_supplicant"]
-    full = cmd
-    if os.geteuid() != 0 and shutil.which("pkexec"):
-        full = ["pkexec"] + cmd
-    o, e, rc = run(full, timeout=30)
-    if rc == 0:
-        return True, "wpa_supplicant restarted."
-    return False, (e or o or "Failed to restart wpa_supplicant.").strip()[:160]
-
-
-def collect_wifi_credentials():
-    """Collect known Wi-Fi credentials from local NetworkManager profiles (local only)."""
-    creds = []
-    if not shutil.which("nmcli"):
-        return creds
-    out, _, rc = run(["nmcli", "-t", "-f", "NAME,TYPE", "connection", "show"], timeout=10)
-    if rc != 0:
-        return creds
-    for line in out.splitlines():
-        # NAME:TYPE (NAME may contain escaped colons)
-        if not line.endswith(":802-11-wireless"):
-            continue
-        name = line[: -len(":802-11-wireless")]
-        detail, _, rc2 = run(["nmcli", "-s", "-g",
-                              "802-11-wireless.ssid,802-11-wireless-security.key-mgmt,"
-                              "802-11-wireless-security.psk,802-11-wireless-security.wep-key0,"
-                              "802-11-wireless-security.wep-key1,802-11-wireless-security.wep-key2,"
-                              "802-11-wireless-security.wep-key3,802-11-wireless-security.wps-method,"
-                              "802-11-wireless-security.psk-flags,802-11-wireless-security.wep-key-flags",
-                              "connection", "show", name], timeout=10)
-        if rc2 != 0 or not detail:
-            continue
-        fields = detail.splitlines()
-        # nmcli -g returns one field per line in requested order
-        def g(i):
-            return fields[i].strip() if i < len(fields) else ""
-        ssid = g(0) or name
-        key_mgmt = g(1)
-        psk = g(2)
-        wep = [g(3), g(4), g(5), g(6)]
-        wps = g(7)
-        psk_flags = g(8)
-        wep_flags = g(9)
-        # Only include secrets that are actually present.
-        secret = ""
-        if psk and psk not in ("--", "") and psk_flags != "2 (not saved)":
-            secret = psk
-        else:
-            for w in wep:
-                if w and w not in ("--", "") and wep_flags != "2 (not saved)":
-                    secret = w
-                    break
-        wps_pin = ""  # NM does not store WPS PIN as a readable secret; show method if set.
-        wps_method = wps if wps and wps not in ("--", "0x0 (default)", "0 (default)") else ""
-        if secret or wps_method or key_mgmt:
-            creds.append({
-                "name": name,
-                "ssid": ssid,
-                "security": key_mgmt or "—",
-                "secret": secret or "—",
-                "secret_type": "WPA/WEP key" if secret else ("WPS method" if wps_method else "—"),
-                "wps": wps_method or "—",
-            })
-    # de-duplicate by ssid+secret
-    seen = set()
-    uniq = []
-    for c in creds:
-        k = (c.get("ssid"), c.get("secret"), c.get("wps"))
-        if k in seen:
-            continue
-        seen.add(k)
-        uniq.append(c)
-    uniq.sort(key=lambda c: str(c.get("ssid", "")).lower())
-    return uniq
-
-
-def collect_handshakes():
-    """Find handshake/capture files in common local locations."""
-    roots = [APP_DIR, Path.home(), Path.cwd()]
-    # common capture dirs
-    for name in ("captures", "handshakes", "hs", "pcaps", "caps"):
-        roots.append(Path.home() / name)
-        roots.append(APP_DIR / name)
-    exts = {".cap", ".pcap", ".pcapng", ".hccapx", ".22000", ".hc22000"}
-    found = []
-    seen = set()
-    skip_dirs = {".git", ".cache", ".config", ".local", "node_modules", "__pycache__"}
-    for root in roots:
-        try:
-            if not root.exists() or not root.is_dir():
-                continue
-            for dirpath, dirnames, filenames in os.walk(root):
-                rel = Path(dirpath).relative_to(root)
-                if len(rel.parts) > 2:
-                    dirnames[:] = []
-                    continue
-                dirnames[:] = [d for d in dirnames
-                               if not d.startswith(".") and d not in skip_dirs]
-                for fn in filenames:
-                    p = Path(dirpath) / fn
-                    if not p.is_file() or p.suffix.lower() not in exts:
-                        continue
-                    rp = str(p.resolve())
-                    if rp in seen:
-                        continue
-                    seen.add(rp)
-                    try:
-                        st = p.stat()
-                        found.append({
-                            "path": rp,
-                            "name": p.name,
-                            "size": st.st_size,
-                            "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
-                        })
-                    except OSError:
-                        pass
-        except OSError:
-            pass
-    found.sort(key=lambda x: x.get("modified", ""), reverse=True)
-    return found[:100]
-
-
 def export_report(config, iface, networks, live):
-    """Export a readable report (PDF if reportlab is available, else HTML)."""
-    import html as _html
+    """Export network metadata only; never collect credentials or capture files."""
+    import html
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     base = APP_DIR / f"wardriver-report-{stamp}"
     known = config.get("known_networks", {}) or {}
     rows = list(known.values()) if known else list(networks or [])
     rows.sort(key=lambda n: (-(n.get("signal_percent") or 0), str(n.get("ssid", ""))))
     live = live or {}
-    ips = ", ".join((live.get("ipv4") or []) + (live.get("ipv6") or [])) or "—"
     tools = config.get("machine", {}).get("tools", {}) or {}
     tool_count = sum(len(v) for v in tools.values() if isinstance(v, dict))
-    creds = collect_wifi_credentials()
-    handshakes = collect_handshakes()
 
-    # Try PDF first.
+    headers = ["SSID", "BSSID", "Channel", "Frequency", "Signal %", "Security"]
+    table_rows = [[str(n.get(k, ""))[:80] for k in
+                   ("ssid", "bssid", "channel", "frequency", "signal_percent", "security")]
+                  for n in rows[:500]]
+    title = "Wardriver Lite — Wireless Environment Report"
+    generated = datetime.now().astimezone().isoformat(timespec="seconds")
+    adapter = str(iface or "Unavailable")
+    connection = str(live.get("ssid") or "Not connected")
+    signal = (f"{live.get('signal_dbm')} dBm"
+              if live.get("signal_dbm") is not None else "Unavailable")
+
     try:
-        from reportlab.lib.pagesizes import landscape, letter
         from reportlab.lib import colors
+        from reportlab.lib.pagesizes import landscape, letter
         from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether
-
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
         path = base.with_suffix(".pdf")
         doc = SimpleDocTemplate(str(path), pagesize=landscape(letter),
-                                leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36)
+                                leftMargin=30, rightMargin=30, topMargin=30, bottomMargin=30)
         styles = getSampleStyleSheet()
-        story = []
-        story.append(Paragraph("Wi-Fi Hunter Report", styles["Title"]))
-        story.append(Paragraph(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), styles["Normal"]))
-        story.append(Spacer(1, 10))
-
-        def style_table(t, header=True):
-            ts = [("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
-                  ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                  ("FONTSIZE", (0, 0), (-1, -1), 8),
-                  ("LEFTPADDING", (0, 0), (-1, -1), 4),
-                  ("RIGHTPADDING", (0, 0), (-1, -1), 4),
-                  ("TOPPADDING", (0, 0), (-1, -1), 3),
-                  ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]
-            if header:
-                ts += [("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d9e2f3")),
-                       ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold")]
-            t.setStyle(TableStyle(ts))
-            return t
-
-        story.append(Paragraph("Adapter and connection", styles["Heading2"]))
-        ipv4 = ", ".join(live.get("ipv4") or []) or "—"
-        ipv6 = ", ".join(live.get("ipv6") or []) or "—"
-        info = [
-            ["Interface", str(iface or "—")],
-            ["SSID", str(live.get("ssid") or "—")],
-            ["BSSID", str(live.get("bssid") or "—")],
-            ["Channel", str(live.get("channel") or "—")],
-            ["Frequency", str(live.get("frequency") or "—")],
-            ["Signal (real strength)", (str(live.get("signal_dbm")) + " dBm") if live.get("signal_dbm") is not None else "—"],
-            ["IPv4", ipv4],
-            ["IPv6", ipv6],
-            ["Default gateway", str(live.get("gateway") or "—")],
-            ["TX power", (f"{live.get('txpower_dbm'):g} dBm" if live.get("txpower_dbm") is not None else "—")],
-            ["TX bitrate", str(live.get("tx_bitrate") or "—")],
-        ]
-        t = Table(info, colWidths=[190, 480])
-        style_table(t, header=False)
-        story.append(t)
+        story = [Paragraph(html.escape(title), styles["Title"]),
+                 Paragraph("Generated: " + html.escape(generated), styles["Normal"]),
+                 Spacer(1, 10),
+                 Paragraph("Adapter: " + html.escape(adapter), styles["Normal"]),
+                 Paragraph("Connected network: " + html.escape(connection), styles["Normal"]),
+                 Paragraph("Signal: " + html.escape(signal), styles["Normal"]),
+                 Paragraph(f"Detected local tools: {tool_count}", styles["Normal"]),
+                 Spacer(1, 10)]
+        data = [headers] + table_rows if table_rows else [headers, ["No networks discovered"] + [""] * 5]
+        table = Table(data, repeatRows=1)
+        table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#d9e2f3")),
+            ("GRID", (0, 0), (-1, -1), 0.35, colors.grey),
+            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+        ]))
+        story.append(table)
         story.append(Spacer(1, 8))
-
-        story.append(Paragraph("Known / discovered networks", styles["Heading2"]))
-        data = [["SSID", "BSSID", "Ch", "Freq", "Signal %", "Security", "Last seen"]]
-        for n in rows[:300]:
-            data.append([
-                str(n.get("ssid", ""))[:28],
-                str(n.get("bssid", ""))[:18],
-                str(n.get("channel", "")),
-                str(n.get("frequency", "")),
-                str(n.get("signal_percent", "")),
-                str(n.get("security", ""))[:16],
-                str(n.get("last_seen_at", n.get("first_seen_at", "")))[:20],
-            ])
-        nt = Table(data, repeatRows=1, colWidths=[150, 110, 32, 62, 58, 95, 120])
-        style_table(nt)
-        story.append(nt)
-        story.append(Spacer(1, 10))
-
-        # Known Wi-Fi keys (WPS/WPA/WEP) from local saved profiles.
-        story.append(Paragraph("Known Wi-Fi keys (WPS / WPA / WEP)", styles["Heading2"]))
-        if creds:
-            kdata = [["SSID", "Security", "Key type", "Key / WPS method"]]
-            for c in creds[:300]:
-                val = c.get("secret") if c.get("secret") not in ("—", "") else c.get("wps", "—")
-                kdata.append([
-                    str(c.get("ssid", ""))[:32],
-                    str(c.get("security", ""))[:18],
-                    str(c.get("secret_type", "")),
-                    str(val)[:64],
-                ])
-            kt = Table(kdata, repeatRows=1, colWidths=[160, 120, 95, 300])
-            style_table(kt)
-            story.append(kt)
-        else:
-            story.append(Paragraph("No saved Wi-Fi keys found in local NetworkManager profiles.", styles["Normal"]))
-        story.append(Spacer(1, 10))
-
-        # Handshake captures.
-        story.append(Paragraph("Handshake / capture files", styles["Heading2"]))
-        if handshakes:
-            hdata = [["File", "Size (bytes)", "Modified", "Path"]]
-            for h in handshakes[:100]:
-                hdata.append([
-                    str(h.get("name", ""))[:36],
-                    str(h.get("size", "")),
-                    str(h.get("modified", ""))[:20],
-                    str(h.get("path", ""))[:70],
-                ])
-            ht = Table(hdata, repeatRows=1, colWidths=[170, 80, 120, 300])
-            style_table(ht)
-            story.append(ht)
-        else:
-            story.append(Paragraph("No handshake or capture files found.", styles["Normal"]))
-        story.append(Spacer(1, 6))
-        story.append(Paragraph("Note: keys are read from local saved profiles at export time and are not stored in the app config.", styles["Italic"] if "Italic" in styles else styles["Normal"]))
+        story.append(Paragraph(
+            "Privacy: this report contains wireless network metadata only. "
+            "It does not collect saved passwords, keys, packet captures, or handshake files.",
+            styles["Normal"]))
         doc.build(story)
         return True, str(path)
-    except Exception as e:
-        # Fallback to a simple, printable HTML file.
+    except ImportError:
         path = base.with_suffix(".html")
-        trs = ""
-        for n in rows[:500]:
-            trs += ("<tr>" + "".join(
-                "<td>" + _html.escape(str(n.get(k, ""))) + "</td>"
-                for k in ("ssid", "bssid", "channel", "frequency", "signal_percent", "security")
-            ) + "<td>" + _html.escape(str(n.get("last_seen_at", n.get("first_seen_at", "")))) + "</td></tr>")
-        ktrs = ""
-        for c in creds[:500]:
-            val = c.get("secret") if c.get("secret") not in ("—", "") else c.get("wps", "—")
-            ktrs += ("<tr>" + "".join(_html.escape(str(x)) for x in (
-                c.get("ssid", ""), c.get("security", ""), c.get("secret_type", ""), val)) + "</tr>").replace("<tr>", "<tr>").replace("</tr>", "</td></tr>")
-        # simpler rebuild:
-        ktrs = ""
-        for c in creds[:500]:
-            val = c.get("secret") if c.get("secret") not in ("—", "") else c.get("wps", "—")
-            ktrs += ("<tr><td>" + _html.escape(str(c.get("ssid", ""))) + "</td><td>" +
-                     _html.escape(str(c.get("security", ""))) + "</td><td>" +
-                     _html.escape(str(c.get("secret_type", ""))) + "</td><td>" +
-                     _html.escape(str(val)) + "</td></tr>")
-        htrs = ""
-        for h in handshakes[:500]:
-            htrs += ("<tr><td>" + _html.escape(str(h.get("name", ""))) + "</td><td>" +
-                     _html.escape(str(h.get("size", ""))) + "</td><td>" +
-                     _html.escape(str(h.get("modified", ""))) + "</td><td>" +
-                     _html.escape(str(h.get("path", ""))) + "</td></tr>")
-        favicon_href = ""
-        for cand in (Path(__file__).resolve().parent / "icon_generated.png",
-                     Path(__file__).resolve().parent / "wardriver_lite" / "icon.png",
-                     Path(__file__).resolve().parent / "icon.png"):
-            if cand.is_file():
-                try:
-                    favicon_href = "data:image/png;base64," + base64.b64encode(cand.read_bytes()).decode("ascii")
-                except Exception:
-                    favicon_href = ""
-                break
-        favicon_tag = (f'<link rel="icon" href="{favicon_href}">') if favicon_href else ""
-        html_doc = f"""<!doctype html>
-<html><head><meta charset="utf-8"><title>Wi-Fi Hunter Report</title>
-{favicon_tag}
-<style>body{{font-family:sans-serif;margin:24px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #ccc;padding:6px}}th{{background:#eee}}</style>
-</head><body>
-<h1>Wi-Fi Hunter Report</h1>
-<p>{_html.escape(datetime.now().strftime("%Y-%m-%d %H:%M:%S"))}</p>
-<h2>Adapter and connection</h2>
-<table><tr><th>Field</th><th>Value</th></tr>
-<tr><td>Interface</td><td>{_html.escape(str(iface or "—"))}</td></tr>
-<tr><td>SSID</td><td>{_html.escape(str(live.get("ssid") or "—"))}</td></tr>
-<tr><td>BSSID</td><td>{_html.escape(str(live.get("bssid") or "—"))}</td></tr>
-<tr><td>Channel</td><td>{_html.escape(str(live.get("channel") or "—"))}</td></tr>
-<tr><td>Frequency</td><td>{_html.escape(str(live.get("frequency") or "—"))}</td></tr>
-<tr><td>Signal (real strength)</td><td>{_html.escape(str(live.get("signal_dbm")) + (" dBm" if live.get("signal_dbm") is not None else ""))}</td></tr>
-<tr><td>IPv4</td><td>{_html.escape(", ".join(live.get("ipv4") or []) or "—")}</td></tr>
-<tr><td>IPv6</td><td>{_html.escape(", ".join(live.get("ipv6") or []) or "—")}</td></tr>
-<tr><td>Default gateway</td><td>{_html.escape(str(live.get("gateway") or "—"))}</td></tr>
-<tr><td>TX power</td><td>{_html.escape((f"{live.get('txpower_dbm'):g} dBm" if live.get("txpower_dbm") is not None else "—"))}</td></tr>
-<tr><td>TX bitrate</td><td>{_html.escape(str(live.get("tx_bitrate") or "—"))}</td></tr>
-</table>
-<h2>Known / discovered networks</h2>
-<table><tr><th>SSID</th><th>BSSID</th><th>Ch</th><th>Freq</th><th>Signal %</th><th>Security</th><th>Last seen</th></tr>
-{trs}
-</table>
-<h2>Known Wi-Fi keys (WPS / WPA / WEP)</h2>
-<table><tr><th>SSID</th><th>Security</th><th>Key type</th><th>Key / WPS method</th></tr>
-{ktrs}
-</table>
-<h2>Handshake / capture files</h2>
-<table><tr><th>File</th><th>Size (bytes)</th><th>Modified</th><th>Path</th></tr>
-{htrs}
-</table>
-</body></html>"""
-        path.write_text(html_doc, encoding="utf-8")
-        return True, str(path) + (" (PDF unavailable: " + str(e) + ")" if not isinstance(e, ImportError) else "")
-
-
-def meter(dbm, prefs, width=10):
-    if dbm is None:
-        return " " * width, "No live signal"
-    # Stronger (less negative) than green threshold = green; then yellow; then red.
-    green = prefs.get("meter_green_max_dbm", -55)
-    yellow = prefs.get("meter_yellow_max_dbm", -70)
-    if dbm >= green: level = 4
-    elif dbm >= yellow: level = 3
-    elif dbm >= -80: level = 2
-    else: level = 1
-    filled = max(1, min(width, round(width * level / 4)))
-    return "█" * filled + "░" * (width - filled), f"{dbm} dBm"
-
-def draw_signal_meter(stdscr, y, x, dbm, width=24):
-    """Draw a left-to-right red → yellow → green segmented signal meter."""
-    if dbm is None:
-        safe_add(stdscr, y, x, "░" * width, curses.A_DIM)
-        return
-    # Map approximately -100 dBm (empty) through -50 dBm (full).
-    level = max(0.0, min(1.0, (dbm + 100.0) / 50.0))
-    filled = max(0, min(width, round(width * level)))
-    for i in range(width):
-        # Color is based on position: red at the left, yellow in the middle,
-        # green at the right. Only segments up to the measured level are lit.
-        if i < width // 3:
-            pair = 3
-        elif i < (2 * width) // 3:
-            pair = 2
-        else:
-            pair = 1
-        char = "█" if i < filled else "░"
-        attr = curses.color_pair(pair) | (curses.A_BOLD if i < filled else curses.A_DIM)
-        safe_add(stdscr, y, x + i, char, attr)
-
-def remember_network(config, n):
-    key = n.get("bssid") or n.get("ssid")
-    if not key:
-        return
-    old = config["known_networks"].get(key, {})
-    old.update(n)
-    old["last_seen_at"] = now()
-    old["first_seen_at"] = old.get("first_seen_at", now())
-    config["known_networks"][key] = old
-
-def connect_network(network):
-    ssid = network["ssid"]
-    if ssid == "<Hidden network>":
-        return False, "Hidden networks are not supported by this quick-connect flow."
-    security = network.get("security", "")
-    if security and security.lower() not in ("--", "none", "open"):
-        import getpass
-        password = getpass.getpass(f"Password for {ssid}: ")
-        if not password:
-            return False, "No password entered."
-        # Pass password as a distinct argv value; never store it in config.
-        out, err, rc = run(["nmcli", "device", "wifi", "connect", network["bssid"],
-                            "password", password], timeout=35)
-    else:
-        out, err, rc = run(["nmcli", "device", "wifi", "connect", network["bssid"]],
-                           timeout=35)
-    return rc == 0, out or err or ("Connected." if rc == 0 else "Connection failed.")
+        network_html = "".join(
+            "<tr>" + "".join("<td>" + html.escape(cell) + "</td>" for cell in row) + "</tr>"
+            for row in table_rows
+        ) or '<tr><td colspan="6">No networks discovered</td></tr>'
+        page = f"""<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>{html.escape(title)}</title>
+<style>body{{font:14px sans-serif;margin:2rem}}table{{border-collapse:collapse;width:100%}}
+th,td{{border:1px solid #bbb;padding:.4rem;text-align:left}}th{{background:#e5edf7}}</style>
+<h1>{html.escape(title)}</h1><p>Generated: {html.escape(generated)}</p>
+<p>Adapter: {html.escape(adapter)} | Connected: {html.escape(connection)} | Signal: {html.escape(signal)}</p>
+<p>Detected local tools: {tool_count}</p>
+<table><thead><tr>{''.join('<th>'+html.escape(x)+'</th>' for x in headers)}</tr></thead>
+<tbody>{network_html}</tbody></table>
+<p><strong>Privacy:</strong> network metadata only. No saved passwords, keys, packet captures,
+or handshake files are collected or included.</p></html>"""
+        path.write_text(page, encoding="utf-8")
+        return True, str(path)
+    except Exception as exc:
+        return False, f"Report export failed: {type(exc).__name__}: {exc}"
 
 def draw_box(stdscr, y, x, h, w, title):
     stdscr.addstr(y, x, "┌" + "─" * max(0, w - 2) + "┐")
@@ -820,7 +452,7 @@ def tui(stdscr):
             if stdscr.getch() in (ord("q"), ord("Q")): break
             continue
 
-        safe_add(stdscr, 0, 2, "W I - F I   H U N T E R", curses.A_BOLD | curses.color_pair(4))
+        safe_add(stdscr, 0, 2, "W A R D R I V E R   L I T E", curses.A_BOLD | curses.color_pair(4))
         safe_add(stdscr, 0, w - 29, "PARROT / LINUX  •  NETWORK", curses.A_DIM)
         draw_box(stdscr, 2, 1, 5, w - 2, "WIRELESS ADAPTER")
         safe_add(stdscr, 3, 3, f"Interface: {iface or 'No Wi-Fi interface detected'}", curses.A_BOLD)
@@ -878,20 +510,6 @@ def tui(stdscr):
             for n in networks: remember_network(config, n)
             atomic_save(config)
             message = scan_error or "Adapter and tool inventory refreshed."
-        elif key in (ord("m"), ord("M")):
-            iface = wifi_device(config)
-            curses.endwin()
-            ok, result = toggle_monitor_mode(iface)
-            stdscr.clear()
-            stdscr.refresh()
-            curses.reset_prog_mode()
-            curses.curs_set(0)
-            message = result
-            config = discover(config)
-            networks, scan_error = scan_networks()
-            last_scan = time.monotonic()
-            for n in networks: remember_network(config, n)
-            atomic_save(config)
         elif key in (ord("d"), ord("D")):
             ok, result = refresh_dns()
             message = ("DNS: " if ok else "DNS failed: ") + result
@@ -901,57 +519,6 @@ def tui(stdscr):
         elif key in (ord("t"), ord("T")):
             ok, result = traceroute_test()
             message = ("Traceroute: " if ok else "Traceroute failed: ") + result
-        elif key in (ord("n"), ord("N")):
-            iface = wifi_device(config)
-            if not iface:
-                message = "No Wi-Fi interface."
-            else:
-                prompt = f"New name for {iface} (Enter confirm, Esc cancel): "
-                new_name = ""
-                curses.curs_set(1)
-                stdscr.timeout(-1)
-                while True:
-                    safe_add(stdscr, h - 3, 2, " " * (w - 4))
-                    safe_add(stdscr, h - 3, 2, prompt + new_name)
-                    stdscr.refresh()
-                    k = stdscr.getch()
-                    if k in (10, 13):
-                        break
-                    if k == 27:
-                        new_name = ""
-                        break
-                    if k in (curses.KEY_BACKSPACE, 127, 8):
-                        new_name = new_name[:-1]
-                    elif 32 <= k < 127 and len(new_name) < 15:
-                        new_name += chr(k)
-                curses.curs_set(0)
-                stdscr.timeout(1000)
-                if new_name:
-                    curses.endwin()
-                    ok, result = rename_interface(iface, new_name)
-                    stdscr.clear()
-                    stdscr.refresh()
-                    curses.reset_prog_mode()
-                    curses.curs_set(0)
-                    message = result
-                    if ok:
-                        config["app"]["preferred_interface"] = new_name
-                        atomic_save(config)
-                        config = discover(config)
-                else:
-                    message = "Rename cancelled."
-        elif key in (ord("o"), ord("O")):
-            ok, result = restart_network_manager()
-            message = ("NM: " if ok else "NM failed: ") + result
-            if ok:
-                config = discover(config)
-                networks, scan_error = scan_networks()
-                last_scan = time.monotonic()
-                for n in networks: remember_network(config, n)
-                atomic_save(config)
-        elif key in (ord("w"), ord("W")):
-            ok, result = restart_wpa_supplicant()
-            message = ("WPA: " if ok else "WPA failed: ") + result
         elif key in (10, 13, curses.KEY_ENTER) and networks:
             n = networks[selected]
             message = (f"{n['ssid']} | BSSID {n['bssid']} | channel {n['channel']} | "
@@ -961,33 +528,30 @@ def tui(stdscr):
             draw_box(stdscr, 2, 2, min(19, h - 4), w - 4, "WI-FI HUNTER — QUICK HELP")
             help_lines = [
                 "UP / DOWN     Move through discovered wireless networks",
-                "ENTER         Show selected network details in the status line",
+                "ENTER         Show selected network details",
                 "C             Connect to the selected network",
                 "S             Rescan nearby networks",
-                "R             Refresh adapter and installed-tool discovery",
-                "E             Export a PDF/HTML report",
-                "+ / -         Raise or lower TX power (if supported)",
-                "M             Toggle monitor mode",
-                "D             Flush DNS cache",
+                "R             Refresh adapter and installed-tool inventory",
+                "E             Export a privacy-preserving PDF/HTML report",
+                "+ / -         Adjust local adapter TX power if supported",
+                "D             Flush the local DNS cache",
                 "P             Ping 1.1.1.1",
                 "T             Traceroute to 1.1.1.1",
-                "N             Rename Wi-Fi interface",
-                "O             Restart NetworkManager",
-                "W             Restart wpa_supplicant",
-                "Q             Quit (your saved network history remains)",
+                "Q             Quit (saved network history remains)",
+                "",
+                "SAFETY AND PRIVACY",
+                "Passive discovery and local diagnostics only.",
+                "Audit tools are inventoried, never launched by this app.",
+                "No saved Wi-Fi credentials or capture files are collected.",
+                "Network services are never restarted by the app.",
                 "",
                 "DESKTOP SIGNAL WIDGET",
-                "Exit the TUI, then run:",
-                "  python3 wifi_hunter.py --widget",
-                "The small always-on-top meter refreshes every two seconds.",
-                "",
-                "SIGNAL METER",
-                "RED (left) = weak  •  YELLOW (middle) = fair  •  GREEN (right) = strong",
-                "The meter fills from left to right as signal strength improves.",
+                "Run: python3 wardriver.py --widget",
+                "The meter refreshes every two seconds.",
                 "",
                 "CONFIGURATION",
                 f"Settings and discovered network history: {CONFIG_PATH}",
-                "Passwords are requested by NetworkManager and are not saved here.",
+                "Passwords entered for a user-selected connection are not saved.",
                 "",
                 "Press any key to return."
             ]
@@ -1107,9 +671,9 @@ def widget():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Parrot/Linux wireless TUI and live signal widget",
-        epilog="Desktop widget: python3 wifi_hunter.py --widget")
-    parser.add_argument("--widget", action="store_true", help="open compact desktop signal meter")
+        description="Wardriver Lite wireless discovery TUI and live signal widget",
+        epilog="Desktop widget: python3 wardriver.py --widget")
+    parser.add_argument("--widget", action="store_true", help="open compact desktop signal meter")\n    parser.add_argument("--diagnostics", action="store_true", help="print cross-platform system and tool inventory as JSON")
     args = parser.parse_args()
     if args.widget:
         return widget()
