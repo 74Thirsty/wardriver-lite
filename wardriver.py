@@ -1278,7 +1278,7 @@ def widget():
     adapter_body.pack(fill="both", expand=True, padx=15, pady=(0, 12))
     adapter_value = tk.Label(adapter_body, text="Interface     —\nSSID          —\nDriver        —\nIPv4          —\nGateway       —\nTX power      —",
                              justify="left", anchor="w", bg=C["panel"], fg=C["text"],
-                             font=("DejaVu Sans Mono", 9), height=6)
+                             font=("DejaVu Sans Mono", 9), height=7)
     adapter_value.pack(fill="both", expand=True)
 
     network_panel = panel(shell, "Nearby wireless environment",
