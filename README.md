@@ -48,6 +48,38 @@ This opens the keyboard-driven curses interface in the terminal. It requires Net
 
 Run the command from the project directory. The graphical and terminal interfaces are two entry points into the same application; choose the graphical command when you want the desktop version.
 
+## Install dependencies and security tools
+
+On Parrot OS, Debian, or Ubuntu, install the application and defensive network-analysis dependencies:
+
+```bash
+chmod +x install-dependencies.sh
+./install-dependencies.sh
+```
+
+The installer reads `requirements-system.txt`. It installs Python/Tkinter, NetworkManager, `iw`, `ethtool`, IP route tools, ping, traceroute, Nmap, tcpdump, TShark, and Wireshark.
+
+`requirements.txt` is the pip requirements file. The Python application currently uses only the standard library, so no third-party pip packages are required. Do not pass `requirements-system.txt` to pip; it contains Debian package names.
+
+### Burp Suite
+
+Burp Suite is not a standard Debian/Parrot APT package. Download the official Linux installer from PortSwigger, run it, and select Community Edition during setup if you want the free edition:
+
+https://portswigger.net/burp/downloads
+
+The native installer includes its own Java runtime. Wardriver checks for the `burpsuite` / `burp` launcher in its local tool inventory; detection does not mean Burp has been installed or that Wardriver controls Burp.
+
+### What the security tools do in Wardriver
+
+- **Nmap:** installed for authorized network inventory and defensive mapping; currently detected in tool inventory, not automatically launched.
+- **tcpdump / TShark / Wireshark:** installed for packet inspection workflows; Wardriver does not start captures automatically.
+- **Burp Suite:** installed separately from PortSwigger; currently inventory-detected, not controlled by Wardriver.
+- **Hashcat / HCXTools and active wireless-audit utilities:** remain outside the automatic installer and are not launched by Wardriver.
+
+Use these tools only on systems and networks you own or are explicitly authorized to assess.
+
+
+Adapter diagnostics show the active wireless driver's name and firmware version when `ethtool` and driver metadata are available. The interface's MAC address is not presented as a headline diagnostic; the TUI now shows the driver and firmware instead.
 ## Hashcat and HCXTools inventory
 
 Wardriver Lite detects the presence and version banner of these local executables:

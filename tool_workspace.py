@@ -99,8 +99,12 @@ def open_tool_workspace(parent, config, palette, *, discover_fn, wifi_device_fn,
         fresh = discover_fn(copy.deepcopy(config))
         iface = wifi_device_fn(fresh)
         live = live_details_fn(iface)
-        return {"Wi-Fi interface": iface or "Unavailable",
-                **(live if isinstance(live, dict) else {"details": live})}
+        if isinstance(live, dict):
+            # Keep raw interface MAC data out of the operator-facing summary.
+            visible = {key: value for key, value in live.items() if key != "mac"}
+        else:
+            visible = {"details": live}
+        return {"Wi-Fi interface": iface or "Unavailable", **visible}
 
     def inventory():
         fresh = discover_fn(copy.deepcopy(config))

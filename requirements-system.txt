@@ -1,0 +1,18 @@
+# Debian / Ubuntu / Parrot OS packages for Wardriver Lite and defensive network diagnostics
+# Core runtime and wireless adapter metadata
+python3
+python3-tk
+python3-venv
+network-manager
+iw
+iproute2
+iputils-ping
+iputils-tracepath
+traceroute
+ethtool
+
+# Network discovery and packet inspection (use only on authorized networks)
+nmap
+tcpdump
+tshark
+wireshark
