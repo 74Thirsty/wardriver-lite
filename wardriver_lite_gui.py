@@ -244,12 +244,12 @@ class WardriverGUI:
         self.activity.insert("end", f"[{stamp}] {text}\n")
         self.activity.see("end")
 
-    def _background(self, label, fn):
+    def _background(self, label, fn, key):
         self.status.set(label)
         def worker():
             try:
                 result = fn()
-                self.events.put(("result", label, result))
+                self.events.put(("result", key, result))
             except Exception as exc:
                 self.events.put(("error", label, str(exc)))
         threading.Thread(target=worker, daemon=True).start()
@@ -272,7 +272,7 @@ class WardriverGUI:
         self.root.after(150, self._drain_events)
 
     def refresh_all(self):
-        self._background("Refreshing local system inventory…", self._collect_system)
+        self._background("Refreshing local system inventory…", self._collect_system, "refresh")
 
     def _collect_system(self):
         rc, out, err = command(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"])
@@ -295,7 +295,7 @@ class WardriverGUI:
         return {"interfaces": interfaces, "tools": tools, "selected": iface, "live": live,
                 "platform": __import__("platform").platform(), "nmcli_error": err}
 
-    def _complete_Refreshing_local_system_inventory…(self, data):
+    def _complete_refresh(self, data):
         self.interfaces = data["interfaces"]
         selected = data["selected"]
         self.current_iface = selected["name"] if selected else None
@@ -324,7 +324,7 @@ class WardriverGUI:
         self._log("Adapter and tool inventory refreshed.")
 
     def scan_networks(self):
-        self._background("Scanning nearby Wi-Fi networks…", self._scan)
+        self._background("Scanning nearby Wi-Fi networks…", self._scan, "scan")
 
     def _scan(self):
         if not shutil.which("nmcli"):
@@ -358,7 +358,7 @@ class WardriverGUI:
         networks.sort(key=lambda x: (not x["active"], -x["signal"], x["ssid"]))
         return {"networks": networks, "error": ""}
 
-    def _complete_Scanning_nearby_Wi-Fi_networks…(self, data):
+    def _complete_scan(self, data):
         self.networks = data["networks"]
         self.network_tree.delete(*self.network_tree.get_children())
         for n in self.networks:
@@ -370,7 +370,7 @@ class WardriverGUI:
         self._log(data.get("error") or f"Scan complete: {len(self.networks)} networks discovered.")
 
     def run_diagnostic(self, action):
-        self._background(f"Running_{action}", lambda: self._diagnostic(action))
+        self._background(f"Running {action}", lambda: self._diagnostic(action), action)
 
     def _diagnostic(self, action):
         if action == "ping":
@@ -389,9 +389,9 @@ class WardriverGUI:
             return (127, "", "No supported local DNS cache utility found.")
         return (2, "", "Unknown diagnostic.")
 
-    def _complete_Running_ping(self, result): self._show_diag("PING", result)
-    def _complete_Running_trace(self, result): self._show_diag("ROUTE TRACE", result)
-    def _complete_Running_dns(self, result): self._show_diag("DNS CACHE FLUSH", result)
+    def _complete_ping(self, result): self._show_diag("PING", result)
+    def _complete_trace(self, result): self._show_diag("ROUTE TRACE", result)
+    def _complete_dns(self, result): self._show_diag("DNS CACHE FLUSH", result)
 
     def _show_diag(self, title, result):
         rc, out, err = result
@@ -409,7 +409,7 @@ class WardriverGUI:
 
 def launch():
     root = tk.Tk()
-    app = WardriverGUI(root)
+    from wardriver_lite_access import install_hidden_menu, APP_VERSION\n    install_hidden_menu(root, APP_VERSION)\n    app = WardriverGUI(root)
     root.mainloop()
     return 0
 
