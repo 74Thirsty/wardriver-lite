@@ -877,7 +877,7 @@ def tui(stdscr):
 
         safe_add(stdscr, 0, 2, "W I - F I   H U N T E R", curses.A_BOLD | curses.color_pair(4))
         safe_add(stdscr, 0, w - 29, "PARROT / LINUX  •  NETWORK", curses.A_DIM)
-        draw_box(stdscr, 2, 1, 5, w - 2, "WIRELESS ADAPTER")
+        draw_box(stdscr, 2, 1, 6, w - 2, "WIRELESS ADAPTER")
         safe_add(stdscr, 3, 3, f"Interface: {iface or 'No Wi-Fi interface detected'}", curses.A_BOLD)
         safe_add(stdscr, 4, 3, f"SSID: {live.get('ssid') or 'Not connected'}")
         safe_add(stdscr, 4, w // 2, f"BSSID: {live.get('bssid') or '—'}")
