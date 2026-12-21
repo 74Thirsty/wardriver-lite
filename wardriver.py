@@ -197,7 +197,8 @@ def live_details(iface):
     data = {"interface": iface or "Unavailable", "signal_dbm": None,
             "tx_bitrate": None, "txpower_dbm": None, "ssid": None, "bssid": None,
             "channel": None, "frequency": None,
-            "ipv4": [], "ipv6": [], "mac": None, "gateway": None}
+            "ipv4": [], "ipv6": [], "mac": None, "driver": None,
+            "driver_version": None, "firmware": None, "gateway": None}
     if not iface:
         return data
     out, _, rc = run(["iw", "dev", iface, "link"])
@@ -230,6 +231,21 @@ def live_details(iface):
                     try:
                         data["frequency"] = s.split("(", 1)[1].split("MHz", 1)[0].strip() + " MHz"
                     except (ValueError, IndexError): pass
+    # Report adapter driver/firmware telemetry instead of a MAC-only display.
+    if shutil.which("ethtool"):
+        driver_out, _, driver_rc = run(["ethtool", "-i", iface], timeout=5)
+        if driver_rc == 0:
+            for line in driver_out.splitlines():
+                key, sep, value = line.partition(":")
+                if not sep:
+                    continue
+                key, value = key.strip().lower(), value.strip()
+                if key == "driver":
+                    data["driver"] = value
+                elif key == "version":
+                    data["driver_version"] = value
+                elif key == "firmware-version":
+                    data["firmware"] = value
     out, _, _ = run(["ip", "-o", "address", "show", "dev", iface])
     for line in out.splitlines():
         parts = line.split()
@@ -894,7 +910,8 @@ def tui(stdscr):
         safe_add(stdscr, 3, 3, f"Interface: {iface or 'No Wi-Fi interface detected'}", curses.A_BOLD)
         safe_add(stdscr, 4, 3, f"SSID: {live.get('ssid') or 'Not connected'}")
         safe_add(stdscr, 4, w // 2, f"BSSID: {live.get('bssid') or '—'}")
-        safe_add(stdscr, 5, 3, f"MAC: {live.get('mac') or '—'}")
+        safe_add(stdscr, 5, 3, f"Driver: {live.get('driver') or 'Unknown'}", curses.A_BOLD)
+        safe_add(stdscr, 6, 3, f"Firmware: {live.get('firmware') or '—'}")
         safe_add(stdscr, 5, w // 2, f"IPv4: {', '.join(live['ipv4']) or '—'}")
         draw_box(stdscr, 8, 1, 5, w - 2, "LIVE SIGNAL  •  TUNER METER")
         draw_signal_meter(stdscr, 9, 3, live["signal_dbm"], 24)
@@ -1259,9 +1276,9 @@ def widget():
     adapter_panel.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
     adapter_body = tk.Frame(adapter_panel, bg=C["panel"])
     adapter_body.pack(fill="both", expand=True, padx=15, pady=(0, 12))
-    adapter_value = tk.Label(adapter_body, text="Interface     —\nSSID          —\nIPv4          —\nGateway       —\nTX power      —",
+    adapter_value = tk.Label(adapter_body, text="Interface     —\nSSID          —\nDriver        —\nIPv4          —\nGateway       —\nTX power      —",
                              justify="left", anchor="w", bg=C["panel"], fg=C["text"],
-                             font=("DejaVu Sans Mono", 9), height=5)
+                             font=("DejaVu Sans Mono", 9), height=6)
     adapter_value.pack(fill="both", expand=True)
 
     network_panel = panel(shell, "Nearby wireless environment",
@@ -1374,6 +1391,7 @@ def widget():
             adapter_value.config(text=(
                 f"Interface     {iface}\n"
                 f"SSID          {live.get('ssid') or 'Not connected'}\n"
+                f"Driver        {live.get('driver') or 'Unknown'}\n"
                 f"IPv4          {', '.join(live.get('ipv4', [])) or '—'}\n"
                 f"Gateway       {live.get('gateway') or '—'}\n"
                 f"TX power      {'—' if txp is None else f'{txp:g} dBm'}"))
