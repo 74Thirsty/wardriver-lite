@@ -1,0 +1,10 @@
+# Debian / Ubuntu / Parrot OS packages required for core Wardriver Lite features
+python3
+python3-tk
+python3-venv
+network-manager
+iw
+iproute2
+iputils-ping
+iputils-tracepath
+traceroute
