@@ -1,0 +1,5 @@
+# Wardriver Lite Python dependencies
+#
+# The application uses only Python standard-library modules.
+# Tkinter is distributed as an OS package on Debian/Parrot, not via pip.
+# Install host dependencies with: ./install-dependencies.sh
