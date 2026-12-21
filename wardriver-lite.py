@@ -931,10 +931,23 @@ def tui(stdscr):
             atomic_save(config)
         elif key in (ord("i"), ord("I")):
             inventory = detect_hashcat_hcxtools()
-            installed = [name for name, item in inventory.items()
-                         if item["status"] == "installed"]
-            message = ("Hashcat/HCXTools installed: " + ", ".join(installed)
-                       if installed else "Hashcat/HCXTools inventory: none detected")
+            stdscr.erase()
+            draw_box(stdscr, 2, 2, min(15, h - 4), w - 4,
+                     "HASHCAT / HCXTOOLS — LOCAL EXECUTABLE INVENTORY")
+            safe_add(stdscr, 4, 5,
+                     "Presence and version checks only; no capture or cracking actions.",
+                     curses.A_DIM)
+            for index, (name, item) in enumerate(inventory.items()):
+                status = item["status"].upper()
+                version = item["version"] or "—"
+                safe_add(stdscr, 6 + index, 5,
+                         f"{name:<18} {status:<12} {version}"[:w - 10])
+            safe_add(stdscr, min(14, h - 3), 5, "Press any key to return.")
+            stdscr.refresh()
+            stdscr.timeout(-1)
+            stdscr.getch()
+            stdscr.timeout(1000)
+            message = "Hashcat/HCXTools inventory refreshed (read-only)."
         elif key in (ord("a"), ord("A")):
             prompt = "AI advisor question (Enter to submit, Esc to cancel): "
             safe_add(stdscr, h - 3, 2, " " * (w - 4))
