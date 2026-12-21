@@ -43,7 +43,16 @@ pip install wardriver-lite
 wardriver-lite
 ```
 
-## Graphical widget
+## Full desktop control center (Linux / Tkinter)
+```bash
+python3 wardriver.py --gui
+```
+
+The desktop control center includes live adapter status, nearby-network discovery,
+installed-tool inventory, connectivity diagnostics, and local DNS-cache maintenance.
+It does not automatically run wireless attack or credential-auditing tools.
+
+## Compact signal widget
 ```bash
 wardriver-lite --widget
 ```

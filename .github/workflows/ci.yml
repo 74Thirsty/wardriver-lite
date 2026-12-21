@@ -1,0 +1,21 @@
+name: Wardriver Lite CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/licensing-hidden-admin
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile application modules
+        run: python -m compileall -q wardriver.py wardriver_lite_access.py wardriver_lite_gui.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
