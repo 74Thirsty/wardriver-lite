@@ -1,68 +1,46 @@
-# Wardriver Lite licensing and hidden administration
+# Wardriver Lite Access and Licensing Integration
 
-## Client implementation
+## Concealed administrator access
 
-The desktop client provides a concealed `*#HIDDEN MENU` keyboard sequence,
-a local administrator-password gate, and product-key activation UI. The local
-password is stored as a PBKDF2-HMAC-SHA256 verifier (600,000 iterations) with a
-random salt. The state file is created with owner-only permissions. Five failed
-attempts trigger a five-minute lockout.
+- The exact, case-sensitive activation phrase is `freewifi` (all lowercase).
+- The phrase is handled locally by the desktop GUI.
+- The administrator interface is protected by a separately configured administrator password.
+- Password verifiers use PBKDF2-HMAC-SHA256 with a random salt; the local state directory and file are restricted to the current user.
+- Five failed password attempts trigger a temporary lockout.
+- The phrase is a convenience trigger, not a security boundary. The administrator password is the authentication control.
+- Do not change the activation phrase or invent additional hidden-menu behavior without an explicit product decision.
 
-Product keys are **not** generated or validated locally. The client requires
-`WARDRIVER_LICENSE_API` to point to an HTTPS licensing service and posts to
-`/v1/licenses/activate`. If the service is missing or unavailable, activation
-fails closed. No shared signing secret or master product key is embedded in the
-application.
+## Existing licensing service
 
-## Licensing service contract (to implement/deploy separately)
+Wardriver Lite uses the existing **Universal Licensing Server** in the separate `74Thirsty/licensingServer` repository. This project must not ship or deploy a second licensing backend.
 
-Request:
+The desktop client uses the service's existing API:
 
-```json
-{
-  "product_key": "USER-ENTERED-KEY",
-  "installation_id": "random-installation-identifier",
-  "app_version": "0.0.11"
-}
-```
+- `POST /v1/activate`
+- `POST /v1/validate`
 
-Successful response:
+Both requests include:
 
-```json
-{
-  "status": "active",
-  "tier": "Professional",
-  "features": ["network-diagnostics", "reports"],
-  "expires_at": "2027-12-31T23:59:59Z",
-  "license_token": "opaque-server-issued-token"
-}
-```
+- `product_id`: the Wardriver Lite product record ID created in the Universal Licensing Server.
+- `license_key`: the product key entered by the customer.
+- `device_fingerprint`: a stable, random installation identifier generated locally.
+- `app_version`: the client version.
 
-The service must hash product keys at rest, generate keys with cryptographically
-secure randomness, store only a verifier (not plaintext keys), enforce activation
-limits and expiry/revocation, rate-limit attempts, and authenticate administrative
-key-generation/revocation endpoints. Never expose the admin API to the desktop
-client. A future signed-entitlement design should use asymmetric signatures with
-the private signing key held only by the server and a pinned public key in the
-client.
+Activation succeeds only when the service returns `valid: true` and `status: "active"`. The client stores the key in its owner-only local state file so it can validate the same device later. The key is not written to logs or reports.
 
-## Integration
+## Client configuration
 
-The existing Tkinter widget should call:
+Set these environment variables before launching the app:
 
-```python
-from wardriver_lite_access import install_hidden_menu
-install_hidden_menu(root)
-```
+- `WARDRIVER_LICENSE_API`: HTTPS base URL of the deployed Universal Licensing Server (for example, `https://license.stratagemfinance.tech` once deployment and TLS are verified).
+- `WARDRIVER_LICENSE_PRODUCT_ID`: the Wardriver Lite product ID created on that server.
 
-Call this once after creating the Tk root. Do not bind the trigger to shell
-commands or execute arbitrary code from the hidden menu.
+The client fails closed when either value is missing or the API is not HTTPS. The server's admin bearer token and device salt must never be embedded in the desktop application.
 
-## Current limits
+## Current boundaries
 
-- This repository does not contain a licensing server. Product-key generation,
-  revocation, customer/device management, and server-side entitlement enforcement
-  remain deployment work.
-- Existing feature code must consult validated entitlements before exposing paid
-  functionality; the UI alone is not an authorization boundary.
-- Do not store product keys or administrator passwords in logs, reports, or config.
+- Product creation, key issuance, device limits, expiry, revocation, and entitlement policy remain server responsibilities.
+- The client currently caches the last successful validation result. Feature-level enforcement must be added at each paid capability boundary; hiding a button is not authorization.
+- Offline token verification is not yet implemented in this desktop client.
+- The licensing server has not been confirmed deployed or production-secure in this work.
+- Do not create a duplicate license server in this repository.
