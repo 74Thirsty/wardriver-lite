@@ -280,6 +280,16 @@ def install_hidden_menu(root: Any, app_version: str = APP_VERSION) -> None:
                                 f"Expires: {updated.get('expires_at') or 'Not provided'}")
             messagebox.showinfo("Wardriver Lite", "Product key activated.", parent=window)
 
+        def validate_license_now() -> None:
+            try:
+                updated = validate_product_key()
+            except AccessError as exc:
+                messagebox.showerror("License validation failed", str(exc), parent=window)
+                return
+            summary.config(text=f"License: ACTIVE  |  Tier: {updated.get('tier', 'Licensed')}\\n"
+                                f"Last validated: {updated.get('last_validated_at', '—')}")
+            messagebox.showinfo("Wardriver Lite", "License is valid.", parent=window)
+
         def change_password() -> None:
             old = simpledialog.askstring("Change administrator password",
                                          "Current password:", show="*", parent=window)
@@ -310,7 +320,8 @@ def install_hidden_menu(root: Any, app_version: str = APP_VERSION) -> None:
             except AccessError as exc:
                 messagebox.showerror("Wardriver Lite", str(exc), parent=window)
 
-        for label, callback in (("Activate / refresh product key", activate),
+        for label, callback in (("Activate product key", activate),
+                                ("Validate current license", validate_license_now),
                                 ("Change administrator password", change_password)):
             tk.Button(window, text=label, command=callback, bg="#164e63", fg="white",
                       activebackground="#0e7490", relief="flat", padx=12, pady=8
