@@ -962,7 +962,7 @@ def tui(stdscr):
             if not question:
                 message = "AI advisor request cancelled."
             elif not ai_is_configured():
-                message = ("AI advisor disabled: set WARDIVER_AI_API_KEY in the "
+                message = ("AI advisor disabled: set WARDRIVER_AI_API_KEY in the "
                            "environment; no key is stored by Wardriver Lite.")
             else:
                 message = "AI advisor is reviewing privacy-minimized network statistics…"
