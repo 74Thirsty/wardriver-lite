@@ -47,7 +47,7 @@ class ToolInventoryTests(unittest.TestCase):
         answer = integrations.ask_ai_network_advisor("Review my Wi-Fi", [])
         self.assertIn("not configured", answer)
 
-    @patch.dict(os.environ, {"WARDIVER_AI_API_KEY": "test-key", "WARDIVER_AI_MODEL": "test-model"}, clear=True)
+    @patch.dict(os.environ, {"WARDRIVER_AI_API_KEY": "test-key", "WARDRIVER_AI_MODEL": "test-model"}, clear=True)
     @patch.object(integrations.urllib.request, "urlopen")
     def test_ai_request_sends_aggregate_summary_not_identifiers(self, urlopen):
         class FakeResponse:
