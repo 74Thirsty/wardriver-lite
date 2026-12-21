@@ -1,15 +1,32 @@
 #!/usr/bin/env python3
-"""
-Wi-Fi Hunter — standalone Parrot/Linux wireless connection and information TUI.
+"""Wardriver Lite — local wireless discovery, diagnostics, and signal visibility.
 
-Usage:
-  python3 wifi_hunter.py
-  python3 wifi_hunter.py --widget
+This module provides a lightweight terminal interface and optional desktop signal
+widget for observing the wireless environment of the machine running it. The
+application discovers locally installed utilities, reads adapter/connection
+metadata, and records a local history of discovered network metadata.
 
-Uses NetworkManager (nmcli) for scanning/connection and iw/ip for live details.
-Other installed wireless/security tools are detected and recorded, but are never
-run automatically. Active auditing/injection/deauthentication is deliberately
-not part of this connection utility.
+Architecture and operating assumptions
+---------------------------------------
+* NetworkManager (nmcli) is the primary Linux discovery/connection integration.
+* iw, ip, and related host utilities provide optional adapter diagnostics.
+* External wireless/security utilities are inventoried, not auto-launched.
+* Configuration is stored beside the application and updated atomically.
+* The terminal UI uses curses; the optional signal widget uses Tkinter.
+* Platform-specific features may be unavailable when their host tools or drivers
+  are absent. Missing capabilities should be reported, not guessed.
+
+Safety, privacy, and operational boundaries
+--------------------------------------------
+All commands operate on the local host. Wireless discovery and diagnostics must
+be limited to networks and equipment the operator owns or is authorized to test.
+Disruptive interface/service changes require an explicit operator action. Never
+run auditing tools automatically, never transmit collected credentials, and never
+write secrets to logs or ordinary telemetry. Reports should default to network
+metadata and clearly disclose any sensitive material selected for inclusion.
+
+The module deliberately avoids import-time scanning, privilege escalation, or
+service changes. Importing it for tests or reuse must remain side-effect free.
 """
 from __future__ import annotations
 
@@ -40,9 +57,11 @@ TOOLS = {
 }
 
 def now():
+    """Return a timezone-aware UTC timestamp for persisted application events. The ISO-8601 offset is retained so records can be compared across machines without relying on the host's local timezone."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 def run(args, timeout=8):
+    """Execute one explicitly selected local system command without invoking a shell. Arguments remain a sequence to avoid shell interpolation; output, errors, and exit status are normalized for callers. Timeouts and common execution failures are returned as data rather than crashing the interface."""
     try:
         p = subprocess.run(args, text=True, capture_output=True, timeout=timeout,
                            check=False, env={**os.environ, "LC_ALL": "C"})
@@ -51,6 +70,7 @@ def run(args, timeout=8):
         return "", str(e), 127
 
 def atomic_save(data):
+    """Persist application state using a same-directory temporary file, flush/fsync, and atomic replacement. Keeping the temporary file beside the destination makes replacement atomic on the same filesystem. The temporary artifact is removed on failure; callers should pass serializable configuration data only."""
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".wifi_hunter_", dir=str(CONFIG_PATH.parent))
     try:
@@ -65,6 +85,7 @@ def atomic_save(data):
             os.unlink(tmp)
 
 def load_config():
+    """Load the user's JSON configuration and merge newly introduced defaults without discarding existing preferences or history. If the file is malformed or unreadable, preserve a timestamped recovery copy when possible and return in-memory defaults instead of overwriting the damaged source."""
     default = {
         "app": {"name": "Wi-Fi Hunter", "config_version": 1,
                 "created_at": now(), "last_started_at": None},
@@ -100,6 +121,7 @@ def load_config():
     return default
 
 def discover(config):
+    """Refresh the local machine inventory. Detect configured command-line tools by executable lookup and, where supported, ask NetworkManager for Wi-Fi interface state. This routine inventories capabilities; it does not launch wireless-audit tools or initiate an assessment."""
     tools = {}
     for group, names in TOOLS.items():
         tools[group] = {name: shutil.which(name) for name in names if shutil.which(name)}
@@ -118,11 +140,13 @@ def discover(config):
     return config
 
 def wifi_device(config):
+    """Choose the Wi-Fi interface from the current discovered machine inventory. Prefer an interface already marked connected, then fall back to the first available Wi-Fi interface. Return None when no Wi-Fi adapter is known."""
     interfaces = config.get("machine", {}).get("interfaces", [])
     connected = next((x for x in interfaces if x.get("state") == "connected"), None)
     return (connected or (interfaces[0] if interfaces else {})).get("name")
 
 def scan_networks():
+    """Request a nearby-network listing through the host's NetworkManager interface and normalize rows into the application's network model. This is a discovery operation; it does not associate with access points, inject frames, or authenticate to networks."""
     run(["nmcli", "device", "wifi", "rescan"], timeout=12)
     out, err, rc = run(["nmcli", "-t", "--escape", "yes", "-f",
                         "IN-USE,SSID,BSSID,CHAN,FREQ,RATE,SIGNAL,SECURITY",
@@ -161,6 +185,7 @@ def scan_networks():
     return networks, ""
 
 def live_details(iface):
+    """Collect read-only details for the selected local interface, including connection, address, signal, bitrate, gateway, and transmit-power information where supported. Missing platform commands or unavailable fields are represented as unknown values."""
     data = {"interface": iface or "Unavailable", "signal_dbm": None,
             "tx_bitrate": None, "txpower_dbm": None, "ssid": None, "bssid": None,
             "channel": None, "frequency": None,
@@ -702,6 +727,7 @@ def export_report(config, iface, networks, live):
 
 
 def meter(dbm, prefs, width=10):
+    """Map a measured signal value in dBm to a bounded visual meter width and a human-readable quality label. The mapping is a presentation aid, not a calibrated RF measurement or a guarantee of link quality."""
     if dbm is None:
         return " " * width, "No live signal"
     # Stronger (less negative) than green threshold = green; then yellow; then red.
@@ -736,6 +762,7 @@ def draw_signal_meter(stdscr, y, x, dbm, width=24):
         safe_add(stdscr, y, x + i, char, attr)
 
 def remember_network(config, n):
+    """Merge one discovered network into local history while preserving first-seen and updating last-seen metadata. Store only the fields required for the application's local discovery view."""
     key = n.get("bssid") or n.get("ssid")
     if not key:
         return
@@ -746,6 +773,7 @@ def remember_network(config, n):
     config["known_networks"][key] = old
 
 def connect_network(network):
+    """Start an interactive connection to the network selected by the operator using the host's NetworkManager prompt. Credentials are passed to the local connection utility, not persisted by this function; callers must not log password input."""
     ssid = network["ssid"]
     if ssid == "<Hidden network>":
         return False, "Hidden networks are not supported by this quick-connect flow."
@@ -764,6 +792,7 @@ def connect_network(network):
     return rc == 0, out or err or ("Connected." if rc == 0 else "Connection failed.")
 
 def draw_box(stdscr, y, x, h, w, title):
+    """Draw a bordered panel in the curses terminal at the requested coordinates. Dimensions are supplied by the caller and should be checked against the current terminal size before rendering."""
     stdscr.addstr(y, x, "┌" + "─" * max(0, w - 2) + "┐")
     for row in range(y + 1, y + h - 1):
         stdscr.addstr(row, x, "│")
@@ -773,6 +802,7 @@ def draw_box(stdscr, y, x, h, w, title):
         stdscr.addstr(y, x + 2, f" {title} "[:max(0, w - 4)])
 
 def safe_add(stdscr, y, x, text, attr=0, maxw=None):
+    """Write clipped text to a curses window only when the requested position is inside the visible terminal. Curses boundary errors are contained so a resize or narrow terminal does not terminate the application."""
     height, width = stdscr.getmaxyx()
     if y < 0 or y >= height or x < 0 or x >= width:
         return
@@ -781,6 +811,7 @@ def safe_add(stdscr, y, x, text, attr=0, maxw=None):
     except curses.error: pass
 
 def tui(stdscr):
+    """Run the interactive terminal user interface. The loop refreshes discovery state, displays adapter/network details, and dispatches only the key-selected local actions. Potentially disruptive host changes remain explicit operator actions; inventory refresh does not execute audit utilities."""
     curses.curs_set(0)
     curses.start_color()
     curses.use_default_colors()
@@ -1047,6 +1078,7 @@ def tui(stdscr):
     atomic_save(config)
 
 def widget():
+    """Launch the optional compact Tk desktop signal widget. Tkinter is imported lazily so headless systems can still use the terminal interface; the widget polls local connection details and exits without changing wireless configuration."""
     try:
         import tkinter as tk
     except ImportError:
@@ -1106,6 +1138,7 @@ def widget():
     return 0
 
 def main():
+    """Parse command-line options and select the terminal or desktop-widget entry point. Keep startup validation centralized here so importing the module for tests or other application components has no immediate system side effects."""
     parser = argparse.ArgumentParser(
         description="Parrot/Linux wireless TUI and live signal widget",
         epilog="Desktop widget: python3 wifi_hunter.py --widget")
