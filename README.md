@@ -10,14 +10,43 @@
 
 Lightweight Wi-Fi discovery, signal diagnostics, local tool inventory, and optional AI-assisted defensive guidance for Parrot OS and Linux.
 
-## Run
+## 🚀 Launch Wardriver Lite
+
+**The graphical desktop application is the primary launch option.** From a terminal opened in the directory containing the project, run:
+
+### 1. Graphical application (recommended)
 
 ```bash
-python3 wardriver.py
 python3 wardriver.py --widget
 ```
 
-The terminal interface requires NetworkManager's `nmcli`. The desktop signal widget additionally requires Tkinter.
+This opens the full **WARDRIVER LITE // FIELD CONSOLE** desktop window (Tkinter), with the live wireless-visibility interface. It is a desktop application—not just a small signal-meter overlay.
+
+**Requirement:** Python 3 with Tkinter. If launch reports that Tkinter is missing on Parrot/Debian:
+
+```bash
+sudo apt update
+sudo apt install python3-tk
+```
+
+Then run the graphical launch command again.
+
+### 2. Terminal application (TUI)
+
+```bash
+python3 wardriver.py
+```
+
+This opens the keyboard-driven curses interface in the terminal. It requires NetworkManager's `nmcli`.
+
+### 3. Quick launch reference
+
+| Launch mode | Command | Interface |
+|---|---|---|
+| **Graphical (recommended)** | `python3 wardriver.py --widget` | Full Tkinter desktop field console |
+| Terminal | `python3 wardriver.py` | curses-based terminal interface |
+
+Run the command from the project directory. The graphical and terminal interfaces are two entry points into the same application; choose the graphical command when you want the desktop version.
 
 ## Hashcat and HCXTools inventory
 
