@@ -5,6 +5,7 @@ directly to the public Internet.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-HOST = os.environ.get("WARDROVER_LICENSE_HOST", "127.0.0.1")
+HOST = os.environ.get("WARDRIVER_LICENSE_HOST", "127.0.0.1")
 PORT = int(os.environ.get("WARDROVER_LICENSE_PORT", "8787"))
 DB_PATH = Path(os.environ.get("WARDROVER_LICENSE_DB", "./wardriver-licenses.sqlite3"))
 ADMIN_TOKEN = os.environ.get("WARDROVER_LICENSE_ADMIN_TOKEN", "")
@@ -79,7 +80,7 @@ def license_token(license_id: int, installation: str, tier: str,
                   features: list[str], expires_at: int | None) -> str:
     payload = {"lid": license_id, "iid": installation, "tier": tier,
                "features": features, "exp": expires_at, "iat": int(time.time())}
-    body = secrets.base64_urlsafe(json.dumps(payload, separators=(",", ":")).encode())
+    body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).rstrip(b"=").decode("ascii")
     sig = hmac.new(TOKEN_SECRET.encode(), body.encode(), hashlib.sha256).hexdigest()
     return body + "." + sig
 
