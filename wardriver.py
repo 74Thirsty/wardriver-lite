@@ -889,7 +889,7 @@ def tui(stdscr):
                  curses.A_DIM)
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
-                 f"{len(networks)} networks • scan {int(time.monotonic()-last_scan)}s ago • Widget: python3 wifi_hunter.py --widget",
+                 f"{len(networks)} networks • scan {int(time.monotonic()-last_scan)}s ago • Widget: python3 wardriver.py --widget",
                  curses.A_DIM)
         stdscr.refresh()
         stdscr.timeout(1000)
@@ -1191,7 +1191,8 @@ def widget():
 
     cards = tk.Frame(shell, bg=C["bg"])
     cards.pack(fill="x", pady=(0, 12))
-    cards.grid_columnconfigure((0, 1, 2), weight=1, uniform="metric")
+    for metric_column in range(3):
+        cards.grid_columnconfigure(metric_column, weight=1, uniform="metric")
 
     def metric_card(column, label, value, accent):
         card = tk.Frame(cards, bg=C["panel"], highlightbackground=C["line"], highlightthickness=1)
@@ -1309,7 +1310,6 @@ def widget():
 
     def refresh(scan=False):
         nonlocal config
-        global_placeholder = None
         try:
             if scan or not cached_networks:
                 found, error = scan_networks()
