@@ -124,23 +124,20 @@ def installation_id() -> str:
 
 
 def license_status() -> dict[str, Any]:
-    return _load().get("license", {"status": "unactivated", "tier": "Lite", "features": []})
+    return _load().get("license", {"status": "unactivated", "tier": "Lite", "features": {}})
 
 
-def activate_product_key(product_key: str, app_version: str = APP_VERSION) -> dict[str, Any]:
-    """Validate a product key through the configured HTTPS licensing service."""
+def _license_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
     base = os.environ.get("WARDRIVER_LICENSE_API", "").strip().rstrip("/")
+    product_id = os.environ.get("WARDRIVER_LICENSE_PRODUCT_ID", "").strip()
     if not base.startswith("https://"):
-        raise AccessError("Licensing service is not configured. Set WARDRIVER_LICENSE_API to an HTTPS endpoint.")
-    if not product_key or len(product_key) > 160:
-        raise AccessError("Enter a valid product key.")
-    payload = json.dumps({
-        "product_key": product_key.strip(),
-        "installation_id": installation_id(),
-        "app_version": app_version,
-    }).encode("utf-8")
+        raise AccessError("Licensing service is not configured. Set WARDRIVER_LICENSE_API to its HTTPS base URL.")
+    if not product_id:
+        raise AccessError("Licensing product is not configured. Set WARDRIVER_LICENSE_PRODUCT_ID to the Wardriver Lite product ID.")
+    body = {"product_id": product_id, "device_fingerprint": installation_id(),
+            "app_version": APP_VERSION, **payload}
     request = urllib.request.Request(
-        base + "/v1/licenses/activate", data=payload,
+        base + path, data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
@@ -148,29 +145,67 @@ def activate_product_key(product_key: str, app_version: str = APP_VERSION) -> di
         with urllib.request.urlopen(request, timeout=12) as response:
             result = json.loads(response.read(65537).decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        if exc.code in (400, 401, 403, 404, 409, 410):
-            raise AccessError("The licensing service rejected this key or activation.")
+        if exc.code in (400, 401, 403, 404, 409, 410, 423, 429):
+            raise AccessError(f"Licensing service rejected the request (HTTP {exc.code}).")
         raise AccessError(f"Licensing service returned HTTP {exc.code}.")
     except (urllib.error.URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError):
-        raise AccessError("Could not validate the key with the licensing service.")
-    if not isinstance(result, dict) or result.get("status") != "active":
-        raise AccessError("Licensing service did not return an active license.")
-    if not isinstance(result.get("license_token"), str) or not result["license_token"]:
-        raise AccessError("Licensing response is missing its activation token.")
-    # Keep only non-secret display data and the opaque server-issued token.
+        raise AccessError("Could not contact the licensing service.")
+    if not isinstance(result, dict):
+        raise AccessError("Licensing service returned an invalid response.")
+    return result
+
+
+def activate_product_key(product_key: str, app_version: str = APP_VERSION) -> dict[str, Any]:
+    """Activate a Wardriver Lite key using the existing Universal Licensing Server."""
+    key = product_key.strip() if isinstance(product_key, str) else ""
+    if not key or len(key) > 200:
+        raise AccessError("Enter a valid product key.")
+    result = _license_request("/v1/activate", {"license_key": key, "app_version": app_version})
+    if result.get("valid") is not True or result.get("status") != "active":
+        reason = str(result.get("errorReason") or result.get("status") or "invalid")[:80]
+        raise AccessError(f"License activation failed: {reason}.")
+    policy = result.get("policy") if isinstance(result.get("policy"), dict) else {}
     license_data = {
         "status": "active",
-        "tier": str(result.get("tier", "Lite"))[:40],
-        "features": [str(x)[:80] for x in result.get("features", []) if isinstance(x, str)][:100],
-        "expires_at": str(result.get("expires_at", ""))[:64],
-        "license_token": result["license_token"][:4096],
+        "tier": "Licensed",
+        "features": policy.get("features", {}),
+        "max_devices": policy.get("max_devices"),
+        "active_devices": result.get("active_devices"),
+        "activation_id": str(result.get("activation_id", ""))[:80],
+        "product_id": os.environ.get("WARDRIVER_LICENSE_PRODUCT_ID", "").strip(),
+        "license_key": key,
         "activated_at": int(time.time()),
+        "last_validated_at": int(time.time()),
     }
     state = _load()
     state["license"] = license_data
     _save(state)
     return license_data
 
+
+def validate_product_key() -> dict[str, Any]:
+    """Refresh cached entitlement against the existing licensing service."""
+    state = _load()
+    license_data = state.get("license", {})
+    key = license_data.get("license_key")
+    if not isinstance(key, str) or not key:
+        raise AccessError("No product key has been activated on this installation.")
+    result = _license_request("/v1/validate", {"license_key": key})
+    if result.get("valid") is not True or result.get("status") != "active":
+        license_data["status"] = str(result.get("status") or "invalid")[:40]
+        state["license"] = license_data
+        _save(state)
+        raise AccessError(f"License validation failed: {license_data['status']}.")
+    license_data.update({
+        "status": "active",
+        "features": result.get("features", {}),
+        "expires_at": result.get("expires_at"),
+        "max_devices": result.get("max_devices"),
+        "last_validated_at": int(time.time()),
+    })
+    state["license"] = license_data
+    _save(state)
+    return license_data
 
 def install_hidden_menu(root: Any, app_version: str = APP_VERSION) -> None:
     """Bind the concealed trigger and present a Tkinter licensing/admin dialog."""
