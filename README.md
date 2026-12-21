@@ -46,6 +46,22 @@ The advisor uses an OpenAI-compatible Chat Completions request. It sends the typ
 
 The AI feature is advisory only. It is not an autonomous agent and cannot change network settings, run local tools, connect to access points, or initiate scans.
 
+## Proxy Command workspace
+
+Open the desktop widget and choose **PROXY COMMAND** to create named local
+profiles containing ordered SOCKS4, SOCKS5, HTTP, and HTTPS proxy endpoints.
+Endpoints can be enabled/disabled, reordered, removed, and tested individually.
+The profile file is `proxy_profiles.json`; it stores endpoint metadata only and
+does not store usernames, passwords, or other credentials.
+
+**Important current scope:** endpoint tests currently verify TCP reachability
+(and certificate-validated TLS for HTTPS endpoints). They do not yet perform
+proxy-protocol authentication, verify end-to-end multi-hop tunneling, perform
+DNS-leak measurements, or route application traffic. The displayed route is a
+saved configuration preview, not an active route. No system-wide proxy settings
+or application network settings are changed. Do not treat a reachable TCP port
+as proof that a proxy is operational.
+
 ## Privacy and operational boundaries
 
 - Network discovery uses the local NetworkManager installation.
