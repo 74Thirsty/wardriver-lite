@@ -182,7 +182,8 @@ def install_hidden_menu(root: Any, app_version: str = APP_VERSION) -> None:
     def show_admin() -> None:
         nonlocal buffer
         buffer = ""
-        if not password_configured():
+        first_setup = not password_configured()
+        if first_setup:
             first = simpledialog.askstring(
                 "Set administrator password",
                 "Create the hidden-menu administrator password (14+ characters):",
@@ -199,16 +200,17 @@ def install_hidden_menu(root: Any, app_version: str = APP_VERSION) -> None:
             except AccessError as exc:
                 messagebox.showerror("Wardriver Lite", str(exc), parent=root)
                 return
-
-        password = simpledialog.askstring("Administrator access",
-                                          "Administrator password:", show="*", parent=root)
-        if password is None:
-            return
-        try:
-            accepted = verify_admin_password(password)
-        except AccessError as exc:
-            messagebox.showwarning("Wardriver Lite", str(exc), parent=root)
-            return
+            accepted = True
+        else:
+            password = simpledialog.askstring("Administrator access",
+                                              "Administrator password:", show="*", parent=root)
+            if password is None:
+                return
+            try:
+                accepted = verify_admin_password(password)
+            except AccessError as exc:
+                messagebox.showwarning("Wardriver Lite", str(exc), parent=root)
+                return
         if not accepted:
             messagebox.showerror("Wardriver Lite", "Access denied.", parent=root)
             return
