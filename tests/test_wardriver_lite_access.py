@@ -21,6 +21,9 @@ class AccessControlTests(unittest.TestCase):
         self.dir_patch.stop()
         self.temp.cleanup()
 
+    def test_hidden_trigger_is_exact_lowercase_phrase(self):
+        self.assertEqual(access.TRIGGER, "freewifi")
+
     def test_password_verifier_round_trip(self):
         self.assertFalse(access.password_configured())
         access.set_admin_password("a-long-test-password-2026")
