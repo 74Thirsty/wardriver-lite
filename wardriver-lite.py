@@ -1058,7 +1058,7 @@ def tui(stdscr):
                 "",
                 "DESKTOP SIGNAL WIDGET",
                 "Exit the TUI, then run:",
-                "  python3 wifi_hunter.py --widget",
+                "  python3 wardriver-lite.py --widget",
                 "The small always-on-top meter refreshes every two seconds.",
                 "",
                 "SIGNAL METER",
