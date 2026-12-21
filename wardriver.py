@@ -1112,7 +1112,11 @@ def main():
         description="Parrot/Linux wireless TUI and live signal widget",
         epilog="Desktop widget: python3 wifi_hunter.py --widget")
     parser.add_argument("--widget", action="store_true", help="open compact desktop signal meter")
+    parser.add_argument("--gui", action="store_true", help="open the full Wardriver Lite desktop control center")
     args = parser.parse_args()
+    if args.gui:
+        from wardriver_lite_gui import launch
+        return launch()
     if args.widget:
         return widget()
     if not shutil.which("nmcli"):
