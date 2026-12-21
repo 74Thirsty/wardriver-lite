@@ -30,17 +30,18 @@ case "${ID:-}" in
     ;;
 esac
 
-PACKAGES=(
-  python3
-  python3-tk
-  python3-venv
-  network-manager
-  iw
-  iproute2
-  iputils-ping
-  iputils-tracepath
-  traceroute
-)
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PACKAGE_FILE="${SCRIPT_DIR}/requirements-system.txt"
+if [[ ! -r "${PACKAGE_FILE}" ]]; then
+  echo "ERROR: Missing system package list: ${PACKAGE_FILE}" >&2
+  exit 1
+fi
+
+mapfile -t PACKAGES < <(grep -Ev '^[[:space:]]*(#|$)' "${PACKAGE_FILE}")
+if [[ "${#PACKAGES[@]}" -eq 0 ]]; then
+  echo "ERROR: No system packages listed in ${PACKAGE_FILE}" >&2
+  exit 1
+fi
 
 echo "Installing Wardriver Lite core dependencies: ${PACKAGES[*]}"
 ${SUDO} apt-get update
