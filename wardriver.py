@@ -1392,6 +1392,7 @@ def widget():
                 f"Interface     {iface}\n"
                 f"SSID          {live.get('ssid') or 'Not connected'}\n"
                 f"Driver        {live.get('driver') or 'Unknown'}\n"
+                f"Firmware      {live.get('firmware') or '—'}\\n"
                 f"IPv4          {', '.join(live.get('ipv4', [])) or '—'}\n"
                 f"Gateway       {live.get('gateway') or '—'}\n"
                 f"TX power      {'—' if txp is None else f'{txp:g} dBm'}"))
