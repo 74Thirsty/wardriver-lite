@@ -340,7 +340,7 @@ class WardriverGUI:
             for char in line:
                 if escaped:
                     buf += char; escaped = False
-                elif char == "\\\\":
+                elif char == "\\":
                     escaped = True
                 elif char == ":":
                     fields.append(buf); buf = ""
@@ -409,7 +409,9 @@ class WardriverGUI:
 
 def launch():
     root = tk.Tk()
-    from wardriver_lite_access import install_hidden_menu, APP_VERSION\n    install_hidden_menu(root, APP_VERSION)\n    app = WardriverGUI(root)
+    from wardriver_lite_access import install_hidden_menu, APP_VERSION
+    install_hidden_menu(root, APP_VERSION)
+    app = WardriverGUI(root)
     root.mainloop()
     return 0
 
