@@ -342,34 +342,63 @@ def refresh_dns():
     return False, msg[:200]
 
 
+def default_gateway():
+    """Return the active system default gateway, preferring IPv4.
+
+    A subnet is not itself a pingable host. The default gateway is the local
+    router next hop for the machine's current network, so it is the correct
+    target for a local-connectivity diagnostic.
+    """
+    if not shutil.which("ip"):
+        return None
+    for family_args in (["-4"], ["-6"]):
+        out, _, rc = run(["ip", *family_args, "route", "show", "default"], timeout=5)
+        if rc != 0:
+            continue
+        for line in out.splitlines():
+            fields = line.split()
+            if fields and fields[0] == "default" and "via" in fields:
+                try:
+                    return fields[fields.index("via") + 1]
+                except (ValueError, IndexError):
+                    continue
+    return None
+
+
 def ping_test():
-    """Ping a well-known address and return a short summary."""
+    """Ping the router gateway on the currently active network."""
     if not shutil.which("ping"):
         return False, "ping is not installed."
-    out, err, rc = run(["ping", "-c", "4", "-W", "2", "1.1.1.1"], timeout=20)
+    gateway = default_gateway()
+    if not gateway:
+        return False, "No default gateway found; cannot test the local network."
+    out, err, rc = run(["ping", "-c", "4", "-W", "2", gateway], timeout=20)
     text = (out or err or "").strip()
     for line in text.splitlines():
         if "packets transmitted" in line or "received" in line:
-            return rc == 0, line.strip()
-    return rc == 0, (text.splitlines()[-1] if text else "No result.")[:120]
+            return rc == 0, f"Gateway {gateway}: {line.strip()}"
+    return rc == 0, f"Gateway {gateway}: {(text.splitlines()[-1] if text else 'No result.')[:120]}"
 
 
 def traceroute_test():
-    """Run a short traceroute and return a short summary."""
+    """Trace the local route to the router gateway on the active network."""
+    gateway = default_gateway()
+    if not gateway:
+        return False, "No default gateway found; cannot trace the local network route."
     if shutil.which("traceroute"):
-        cmd = ["traceroute", "-m", "10", "-w", "2", "1.1.1.1"]
+        cmd = ["traceroute", "-n", "-m", "10", "-w", "2", gateway]
     elif shutil.which("tracepath"):
-        cmd = ["tracepath", "-m", "10", "1.1.1.1"]
+        cmd = ["tracepath", "-n", "-m", "10", gateway]
     else:
         return False, "traceroute is not installed."
     out, err, rc = run(cmd, timeout=40)
     text = (out or err or "").strip()
     lines = text.splitlines()
     if not lines:
-        return False, "No result."
-    hops = len(lines) - 1
+        return False, f"No traceroute result for gateway {gateway}."
+    hops = max(0, len(lines) - 1)
     last = lines[-1].strip()[:80]
-    return rc == 0, f"{hops} hops; last: {last}"
+    return rc == 0, f"Route to gateway {gateway}: {hops} hops; last: {last}"
 
 
 def rename_interface(iface, new_name):
