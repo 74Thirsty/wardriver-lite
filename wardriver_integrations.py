@@ -207,7 +207,7 @@ def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
     except urllib.error.HTTPError as exc:
         # Do not echo request headers or the API key in error messages.
         return f"AI provider returned HTTP {exc.code}."
-    except (urllib.error.URLError, TimeoutError):
+    except (urllib.error.URLError, TimeoutError, OSError):
         return "AI provider could not be reached before the timeout."
     except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
         return "AI provider response was not in the expected Chat Completions format."
