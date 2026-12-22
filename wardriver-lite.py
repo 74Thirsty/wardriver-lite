@@ -944,7 +944,7 @@ def tui(stdscr):
         h, w = stdscr.getmaxyx()
         stdscr.erase()
         if dashboard:
-            screens = ["Overview", "Tool Inventory", "Adapter", "Captures", "PCAPNG", "Diagnostics", "Session Log", "AI Advisor", "Licensing", "About"]
+            screens = ["Overview", "Tool Inventory", "Wireless", "Packet Analysis", "PCAPNG", "Network Assess", "Web Security", "AI Advisor", "Session Logs", "About/License"]
             draw_box(stdscr, 0, 0, h, w, "DEVELOPER DASHBOARD (X to exit)")
             # Tab bar (compact, scrollable)
             tab_str = "  ".join(f"[{s}]" if i == dashboard_screen else s for i, s in enumerate(screens))
@@ -981,15 +981,15 @@ def tui(stdscr):
                 safe_add(stdscr, row, 3, f"Gateway: {live.get('gateway') or '—'}"); row += 1
                 safe_add(stdscr, row, 3, f"Driver: {live.get('driver') or 'Unknown'}   FW: {live.get('firmware') or '—'}"); row += 1
             elif dashboard_screen == 3:
-                safe_add(stdscr, row, 3, "Capture Files", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, "Packet Analysis", curses.A_BOLD); row += 1
                 hs = collect_handshakes()
-                safe_add(stdscr, row, 3, f"Found {len(hs)} capture/handshake files"); row += 1
-                for item in hs[:h - 6]:
-                    safe_add(stdscr, row, 5, f"{item.get('name','')[:40]:<40} {item.get('size',0):>8} B  {item.get('modified','')}")
-                    row += 1
+                safe_add(stdscr, row, 3, f"{len(hs)} capture(s). Tshark: {'available' if shutil.which('tshark') else 'missing'}"); row += 1
+                for item in hs[:h - 8]:
+                    safe_add(stdscr, row, 5, f"{item.get('name','')[:36]:<36} {item.get('size',0):>8} B"); row += 1
                     if row >= h - 4: break
                 if not hs:
-                    safe_add(stdscr, row, 5, "No .cap/.pcap/.pcapng/.hccapx files found."); row += 1
+                    safe_add(stdscr, row, 5, "No captures found. Import via PCAPNG screen (I)."); row += 1
+                safe_add(stdscr, row + 1, 3, "Press T on main view to run traceroute; tshark runs on PCAPNG screen.", curses.A_DIM)
             elif dashboard_screen == 4:
                 safe_add(stdscr, row, 3, "PCAPNG Evidence Manager", curses.A_BOLD); row += 1
                 evs = list_evidence()
@@ -1004,40 +1004,48 @@ def tui(stdscr):
                     if row >= h - 6: break
                 safe_add(stdscr, h - 4, 3, "I=import capture  V=verify  E=export  W=wireshark  (read-only, originals preserved)", curses.A_DIM)
             elif dashboard_screen == 5:
-                safe_add(stdscr, row, 3, "Network Diagnostics", curses.A_BOLD); row += 1
-                safe_add(stdscr, row, 3, f"Ping / Trace / DNS available via P / T / D keys.", curses.A_DIM); row += 1
-                safe_add(stdscr, row, 3, f"Gateway: {live.get('gateway') or '—'}"); row += 1
-                safe_add(stdscr, row, 3, f"TX power: {live.get('txpower_dbm')} dBm"); row += 1
-                safe_add(stdscr, row, 3, f"Signal: {live.get('signal_dbm')} dBm"); row += 1
-                safe_add(stdscr, row, 3, "Hashcat templates (wordlist + custom charset) available.", curses.A_DIM); row += 1
+                safe_add(stdscr, row, 3, "Network Assessment (Nmap)", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, "Profiles: discovery / service_inventory / quick_ports", curses.A_DIM); row += 1
+                safe_add(stdscr, row, 3, "Press N on main view to run quick_ports on 127.0.0.1.", curses.A_DIM); row += 1
+                safe_add(stdscr, row, 3, f"Nmap: {'available' if shutil.which('nmap') else 'missing'}"); row += 1
+                safe_add(stdscr, row, 3, f"Gateway: {live.get('gateway') or '—'}   Signal: {live.get('signal_dbm')} dBm"); row += 1
             elif dashboard_screen == 6:
-                safe_add(stdscr, row, 3, "Session Log", curses.A_BOLD); row += 1
-                for line in session_log[-(h - 6):]:
-                    safe_add(stdscr, row, 5, line[:w - 8])
+                safe_add(stdscr, row, 3, "Web Security (Burp Suite)", curses.A_BOLD); row += 1
+                binfo = burp_available()
+                safe_add(stdscr, row, 3, f"Burp: {'available' if binfo['available'] else 'missing'}  {binfo.get('version','')}"); row += 1
+                bprojects = burp_list_projects()
+                safe_add(stdscr, row, 3, f"Projects: {len(bprojects)}"); row += 1
+                for p in bprojects[:h - 8]:
+                    safe_add(stdscr, row, 5, f"{p.get('name','')[:30]:<30}  scope={len(p.get('scope',[]))}  findings={len(p.get('findings',[]))}")
                     row += 1
                     if row >= h - 4: break
-                if not session_log:
-                    safe_add(stdscr, row, 5, "No log entries yet."); row += 1
+                if not bprojects:
+                    safe_add(stdscr, row, 5, "No Burp projects. Create via integration functions."); row += 1
+                safe_add(stdscr, row + 1, 3, "Burp findings are only added from real assessments, never fabricated.", curses.A_DIM)
             elif dashboard_screen == 7:
                 safe_add(stdscr, row, 3, "AI Advisor", curses.A_BOLD); row += 1
                 safe_add(stdscr, row, 3, "Press A on the main view to ask the advisor.", curses.A_DIM); row += 1
                 safe_add(stdscr, row, 3, f"Configured: {ai_is_configured()}"); row += 1
                 safe_add(stdscr, row, 3, "Privacy-minimized network statistics only.", curses.A_DIM); row += 1
             elif dashboard_screen == 8:
-                safe_add(stdscr, row, 3, "Licensing", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, "Session Logs", curses.A_BOLD); row += 1
+                for line in session_log[-(h - 6):]:
+                    safe_add(stdscr, row, 5, line[:w - 8])
+                    row += 1
+                    if row >= h - 4: break
+                if not session_log:
+                    safe_add(stdscr, row, 5, "No log entries yet."); row += 1
+            elif dashboard_screen == 9:
+                safe_add(stdscr, row, 3, "About / Licensing", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, "Wardriver Lite — local wireless discovery & diagnostics."); row += 1
+                safe_add(stdscr, row, 3, "No network is modified without explicit operator action."); row += 1
                 st = license_status(config)
-                safe_add(stdscr, row, 3, f"Product: Wardriver Lite v0.1.1"); row += 1
-                safe_add(stdscr, row, 3, f"Status: {st['status']}"); row += 1
+                safe_add(stdscr, row, 3, f"License status: {st['status']}"); row += 1
                 if st["key"]:
                     safe_add(stdscr, row, 3, f"Key: {st['key'][:4]}-****-****-****"); row += 1
                 if st["activated"]:
                     safe_add(stdscr, row, 3, f"Activated: {st['activated_at']}"); row += 1
                 safe_add(stdscr, row, 3, "Press K to enter a product key.", curses.A_DIM); row += 1
-                safe_add(stdscr, row, 3, "Dashboard unlock 'freewifi' is independent of licensing.", curses.A_DIM); row += 1
-            elif dashboard_screen == 9:
-                safe_add(stdscr, row, 3, "About", curses.A_BOLD); row += 1
-                safe_add(stdscr, row, 3, "Wardriver Lite — local wireless discovery & diagnostics."); row += 1
-                safe_add(stdscr, row, 3, "No network is modified without explicit operator action."); row += 1
             safe_add(stdscr, h - 2, 2, f"Screen {dashboard_screen + 1}/{len(screens)}  •  Left/Right navigate  •  X exit", curses.A_DIM)
             stdscr.refresh()
             stdscr.timeout(1000)
@@ -1155,6 +1163,15 @@ def tui(stdscr):
                     message = f"Verify {last}: {'OK' if v.get('ok') else v.get('error')}"
                 stdscr.timeout(1000)
                 continue
+            if dashboard_screen == 5 and key in (ord("n"), ord("N")):
+                r = nmap_scan_profile("127.0.0.1", "quick_ports")
+                parsed = parse_nmap_xml(r.stdout)
+                hosts = parsed.get("hosts", [])
+                openp = hosts[0].get("open_ports", []) if hosts else []
+                message = f"Nmap: {r.status} open={openp}"
+                log_event(f"Nmap scan: {r.status} ports={openp}")
+                stdscr.timeout(1000)
+                continue
             if dashboard_screen == 4 and key in (ord("w"), ord("W")):
                 evs = list_evidence()
                 if evs:
@@ -1163,7 +1180,7 @@ def tui(stdscr):
                     message = r.stdout or r.error or r.status
                 stdscr.timeout(1000)
                 continue
-            if dashboard_screen == 8 and key in (ord("k"), ord("K")):
+            if dashboard_screen == 9 and key in (ord("k"), ord("K")):
                 curses.echo()
                 prompt = "Product key: "
                 safe_add(stdscr, h - 3, 2, " " * (w - 4))

@@ -1,0 +1,89 @@
+[
+  {
+    "project_id": "68e37981-349",
+    "name": "test",
+    "scope": [
+      "example.com"
+    ],
+    "created_at": "2026-12-22T12:49:22.256947",
+    "findings": [
+      {
+        "finding_id": "d12c6c62-903",
+        "title": "Test finding",
+        "severity": "high",
+        "description": "",
+        "evidence_ref": "",
+        "status": "open",
+        "remediation": "",
+        "added_at": "2026-12-22T12:49:22.257565"
+      }
+    ],
+    "sessions": []
+  },
+  {
+    "project_id": "9eee1ced-d57",
+    "name": "unittest",
+    "scope": [
+      "example.org",
+      "example.com"
+    ],
+    "created_at": "2026-12-22T12:50:12.119262",
+    "findings": [
+      {
+        "finding_id": "12fb47cc-6ce",
+        "title": "t",
+        "severity": "low",
+        "description": "",
+        "evidence_ref": "",
+        "status": "open",
+        "remediation": "",
+        "added_at": "2026-12-22T12:50:12.119664"
+      }
+    ],
+    "sessions": []
+  },
+  {
+    "project_id": "fa6594ef-1a3",
+    "name": "unittest",
+    "scope": [
+      "example.com",
+      "example.org"
+    ],
+    "created_at": "2026-12-22T12:52:09.979813",
+    "findings": [
+      {
+        "finding_id": "5dcde756-086",
+        "title": "t",
+        "severity": "low",
+        "description": "",
+        "evidence_ref": "",
+        "status": "open",
+        "remediation": "",
+        "added_at": "2026-12-22T12:52:09.980301"
+      }
+    ],
+    "sessions": []
+  },
+  {
+    "project_id": "056e35fa-970",
+    "name": "unittest",
+    "scope": [
+      "example.com",
+      "example.org"
+    ],
+    "created_at": "2026-12-22T12:53:02.688285",
+    "findings": [
+      {
+        "finding_id": "4384b4b8-623",
+        "title": "t",
+        "severity": "low",
+        "description": "",
+        "evidence_ref": "",
+        "status": "open",
+        "remediation": "",
+        "added_at": "2026-12-22T12:53:02.688683"
+      }
+    ],
+    "sessions": []
+  }
+]

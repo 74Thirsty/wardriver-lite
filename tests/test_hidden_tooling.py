@@ -144,3 +144,45 @@ def test_open_in_wireshark_no_crash():
     # Just verify it returns a ToolResult without crashing (don't actually launch GUI in test env)
     r = wi.open_in_wireshark(caps[0])
     assert hasattr(r, "status")
+
+
+def test_nmap_profile_and_parse():
+    r = wi.nmap_scan_profile("127.0.0.1", "quick_ports")
+    assert r.status == wi.STATUS_OPERATIONAL
+    parsed = wi.parse_nmap_xml(r.stdout)
+    assert len(parsed["hosts"]) >= 1
+    assert isinstance(parsed["hosts"][0]["open_ports"], list)
+
+
+def test_burp_project_and_finding():
+    proj = wi.burp_create_project("unittest", ["example.com"])
+    assert "project_id" in proj
+    f = wi.burp_add_finding(proj["project_id"], {"title": "t", "severity": "low"})
+    assert f.get("finding_id")
+    projects = wi.burp_list_projects()
+    assert any(p["project_id"] == proj["project_id"] for p in projects)
+    # scope
+    sc = wi.burp_add_scope(proj["project_id"], ["example.org"])
+    assert "example.org" in sc.get("scope", [])
+
+
+def test_hashcat_job_lifecycle():
+    import time
+    job = wi.hashcat_job_start("/nonexistent.hash")
+    assert "job_id" in job
+    time.sleep(2)
+    st = wi.hashcat_job_status(job["job_id"])
+    assert st["status"] in ("running", "failed", "completed", "timeout", "error")
+    # cancel (may already be done)
+    wi.hashcat_job_cancel(job["job_id"])
+    jobs = wi.hashcat_job_list()
+    assert any(j["job_id"] == job["job_id"] for j in jobs)
+
+
+def test_license_activate_offline():
+    res = wi.license_activate("ABCD-1234-EFGH-5678")
+    assert res["ok"] is False
+    assert res.get("offline") or res.get("status") in ("server_not_configured", "offline")
+    # invalid format
+    res2 = wi.license_activate("bad")
+    assert res2["ok"] is False

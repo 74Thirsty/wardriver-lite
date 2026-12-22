@@ -700,3 +700,314 @@ def open_in_wireshark(path: str) -> ToolResult:
     except Exception as e:
         return ToolResult(tool="wireshark", command=[exe, path], exit_code=-1,
                           stdout="", stderr="", duration=0, status=STATUS_FAILED, error=str(e)[:200])
+
+
+# ---------------------------------------------------------------------------
+# Nmap Full Integration (ST-WD-RECON-010)
+# ---------------------------------------------------------------------------
+
+NMAP_PROFILES = {
+    "discovery": {"args": ["-sn", "--max-retries", "1"], "desc": "Host discovery only"},
+    "service_inventory": {"args": ["-sT", "-sV", "--version-intensity", "2", "--max-retries", "1"], "desc": "TCP connect + service version"},
+    "quick_ports": {"args": ["-sT", "-F", "--max-retries", "1"], "desc": "Top 100 ports"},
+}
+
+
+def nmap_scan_profile(target: str, profile: str = "service_inventory", ports: str = "") -> ToolResult:
+    """Run an Nmap scan with a named profile. Returns structured result."""
+    prof = NMAP_PROFILES.get(profile, NMAP_PROFILES["service_inventory"])
+    args = list(prof["args"]) + (["-p", ports] if ports else []) + ["-oX", "-", target]
+    return run_tool("nmap", args, timeout=120)
+
+
+def parse_nmap_xml(xml_text: str) -> dict:
+    """Parse Nmap XML output into a structured host/service inventory."""
+    import xml.etree.ElementTree as ET
+    result = {"hosts": [], "scan_info": {}, "error": ""}
+    try:
+        root = ET.fromstring(xml_text)
+    except Exception as e:
+        result["error"] = f"XML parse error: {e}"
+        return result
+    si = root.find("scaninfo")
+    if si is not None:
+        result["scan_info"] = {
+            "type": si.get("type", ""),
+            "protocol": si.get("protocol", ""),
+            "numservices": si.get("numservices", ""),
+        }
+    for host in root.findall("host"):
+        addr_el = host.find("address")
+        addr = addr_el.get("addr", "") if addr_el is not None else ""
+        hostname_el = host.find("hostnames/hostname")
+        hostname = hostname_el.get("name", "") if hostname_el is not None else ""
+        status_el = host.find("status")
+        status = status_el.get("state", "") if status_el is not None else ""
+        ports = []
+        for port in host.findall(".//port"):
+            state_el = port.find("state")
+            svc_el = port.find("service")
+            ports.append({
+                "port": port.get("portid", ""),
+                "protocol": port.get("protocol", ""),
+                "state": state_el.get("state", "") if state_el is not None else "",
+                "service": svc_el.get("name", "") if svc_el is not None else "",
+                "version": svc_el.get("version", "") if svc_el is not None else "",
+                "product": svc_el.get("product", "") if svc_el is not None else "",
+            })
+        result["hosts"].append({
+            "address": addr, "hostname": hostname, "status": status, "ports": ports,
+            "open_ports": [p["port"] for p in ports if p["state"] == "open"],
+        })
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Burp Suite Integration (ST-WD-RECON-010)
+# ---------------------------------------------------------------------------
+
+import json as _json2
+from pathlib import Path as _Path2
+
+BURP_DIR = _Path("burp_projects")
+BURP_INDEX = BURP_DIR / "index.json"
+
+
+def burp_available() -> dict:
+    """Detect Burp Suite executable and version."""
+    for name in ("burpsuite", "burp", "BurpSuiteCommunity", "BurpSuitePro"):
+        exe = shutil.which(name)
+        if exe:
+            try:
+                r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=5, check=False)
+                lines = (r.stdout or r.stderr or "").strip().splitlines()
+                ver = lines[0][:80] if lines else "unknown"
+            except Exception:
+                ver = "unknown"
+            return {"available": True, "path": exe, "version": ver, "name": name}
+    # Check common install locations
+    for p in ["/usr/bin/burpsuite", "/opt/BurpSuite/BurpSuiteCommunity", "/opt/BurpSuite/BurpSuitePro"]:
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return {"available": True, "path": p, "version": "unknown", "name": os.path.basename(p)}
+    return {"available": False, "path": "", "version": "", "name": ""}
+
+
+def _ensure_burp_dir():
+    BURP_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _load_burp_index() -> list:
+    _ensure_burp_dir()
+    if not BURP_INDEX.is_file():
+        return []
+    try:
+        data = _json2.loads(BURP_INDEX.read_text())
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_burp_index(records):
+    _ensure_burp_dir()
+    BURP_INDEX.write_text(_json2.dumps(records, indent=2))
+
+
+def burp_create_project(name: str, scope: list = None) -> dict:
+    """Create a Burp project with authorized scope. No fabricated findings."""
+    _ensure_burp_dir()
+    import datetime as _dt, uuid as _uuid
+    pid = str(_uuid.uuid4())[:12]
+    project = {
+        "project_id": pid,
+        "name": name,
+        "scope": scope or [],
+        "created_at": _dt.datetime.now().isoformat(),
+        "findings": [],
+        "sessions": [],
+    }
+    records = _load_burp_index()
+    records.append(project)
+    _save_burp_index(records)
+    return project
+
+
+def burp_add_finding(project_id: str, finding: dict) -> dict:
+    """Add a finding to a Burp project. Only real findings, no fabrication."""
+    records = _load_burp_index()
+    for r in records:
+        if r.get("project_id") == project_id:
+            f = {
+                "finding_id": str(__import__("uuid").uuid4())[:12],
+                "title": finding.get("title", ""),
+                "severity": finding.get("severity", "info"),
+                "description": finding.get("description", ""),
+                "evidence_ref": finding.get("evidence_ref", ""),
+                "status": finding.get("status", "open"),
+                "remediation": finding.get("remediation", ""),
+                "added_at": __import__("datetime").datetime.now().isoformat(),
+            }
+            r.setdefault("findings", []).append(f)
+            _save_burp_index(records)
+            return f
+    return {"error": "Project not found"}
+
+
+def burp_list_projects() -> list:
+    return _load_burp_index()
+
+
+def burp_add_scope(project_id: str, targets: list) -> dict:
+    records = _load_burp_index()
+    for r in records:
+        if r.get("project_id") == project_id:
+            r.setdefault("scope", []).extend(targets)
+            r["scope"] = list(set(r["scope"]))
+            _save_burp_index(records)
+            return {"project_id": project_id, "scope": r["scope"]}
+    return {"error": "Project not found"}
+
+
+# ---------------------------------------------------------------------------
+# Hashcat Laboratory Job Management (ST-WD-RECON-010)
+# ---------------------------------------------------------------------------
+
+import threading as _threading
+
+_hashcat_jobs = {}
+_hashcat_lock = _threading.Lock()
+
+
+def hashcat_job_start(capture_hash_file: str, wordlist: str = None, mode: int = 22000,
+                      attack: int = 0, extra_args: list = None) -> dict:
+    """Start a Hashcat job in the background. Returns job ID. Does not block."""
+    import uuid as _uuid, time as _t
+    job_id = str(_uuid.uuid4())[:12]
+    exe = shutil.which("hashcat")
+    if not exe:
+        return {"error": "hashcat not installed", "job_id": job_id}
+    args = [exe, "-m", str(mode), "-a", str(attack), capture_hash_file]
+    if wordlist:
+        args.append(wordlist)
+    if extra_args:
+        args.extend(extra_args)
+    # Output file for results
+    out_file = f"hashcat_job_{job_id}.out"
+    args += ["-o", out_file]
+    job = {"job_id": job_id, "status": "running", "process": None,
+           "stdout": "", "stderr": "", "started_at": _t.time(),
+           "capture_file": capture_hash_file, "output_file": out_file,
+           "exit_code": None, "cancelled": False}
+    with _hashcat_lock:
+        _hashcat_jobs[job_id] = job
+    def _run():
+        try:
+            proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            job["process"] = proc
+            stdout, stderr = proc.communicate(timeout=300)
+            job["stdout"] = (stdout or "")[:50000]
+            job["stderr"] = (stderr or "")[:10000]
+            job["exit_code"] = proc.returncode
+            job["status"] = "completed" if proc.returncode == 0 else "failed"
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            job["status"] = "timeout"
+            job["exit_code"] = -1
+        except Exception as e:
+            job["status"] = "error"
+            job["error"] = str(e)[:200]
+    t = _threading.Thread(target=_run, daemon=True)
+    t.start()
+    job["thread"] = t
+    return {"job_id": job_id, "status": "started", "command": args}
+
+
+def hashcat_job_status(job_id: str) -> dict:
+    """Get status of a Hashcat job."""
+    with _hashcat_lock:
+        job = _hashcat_jobs.get(job_id)
+    if not job:
+        return {"error": "Job not found"}
+    result = {"job_id": job_id, "status": job["status"],
+              "started_at": job["started_at"], "exit_code": job.get("exit_code"),
+              "output_file": job.get("output_file", "")}
+    if job.get("stdout"):
+        result["stdout_preview"] = job["stdout"][:500]
+    if job.get("stderr"):
+        result["stderr_preview"] = job["stderr"][:500]
+    if job.get("error"):
+        result["error"] = job["error"]
+    # Read output file if exists
+    out_path = job.get("output_file", "")
+    if out_path and os.path.isfile(out_path):
+        try:
+            with open(out_path) as f:
+                result["cracked"] = f.read().strip()[:2000]
+        except Exception:
+            pass
+    return result
+
+
+def hashcat_job_cancel(job_id: str) -> dict:
+    """Cancel a running Hashcat job."""
+    with _hashcat_lock:
+        job = _hashcat_jobs.get(job_id)
+    if not job:
+        return {"error": "Job not found"}
+    proc = job.get("process")
+    if proc and job["status"] == "running":
+        try:
+            proc.terminate()
+            job["status"] = "cancelled"
+            job["cancelled"] = True
+            return {"job_id": job_id, "status": "cancelled"}
+        except Exception as e:
+            return {"error": str(e)}
+    return {"job_id": job_id, "status": job["status"], "note": "not running"}
+
+
+def hashcat_job_list() -> list:
+    """List all Hashcat jobs."""
+    with _hashcat_lock:
+        return [{"job_id": jid, "status": j["status"], "started_at": j["started_at"]}
+                for jid, j in _hashcat_jobs.items()]
+
+
+# ---------------------------------------------------------------------------
+# Online Licensing (ST-WD-RECON-010)
+# ---------------------------------------------------------------------------
+
+LICENSE_SERVER_URL = os.environ.get("WARDRIVER_LICENSE_URL", "")
+
+
+def license_activate(product_key: str) -> dict:
+    """Activate a product key against the license server. Honest offline handling."""
+    product_key = (product_key or "").strip()
+    if not product_key:
+        return {"ok": False, "error": "No product key provided", "status": "not_activated"}
+    # Validate format first
+    ok, msg = validate_license_key(product_key)
+    if not ok:
+        return {"ok": False, "error": msg, "status": "invalid_format"}
+    if not LICENSE_SERVER_URL:
+        return {"ok": False, "error": "No license server configured (set WARDRIVER_LICENSE_URL)",
+                "status": "server_not_configured", "offline": True}
+    import urllib.request, urllib.error
+    payload = _json2.dumps({"product": "Wardriver", "version": "0.1.1", "key": product_key}).encode()
+    req = urllib.request.Request(LICENSE_SERVER_URL, data=payload,
+                                headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = _json2.loads(resp.read().decode())
+            return {"ok": True, "status": data.get("status", "activated"),
+                    "expiration": data.get("expiration"), "message": data.get("message", "Activated")}
+    except urllib.error.HTTPError as e:
+        try:
+            data = _json2.loads(e.read().decode())
+            return {"ok": False, "status": data.get("status", "rejected"),
+                    "error": data.get("message", f"HTTP {e.code}")}
+        except Exception:
+            return {"ok": False, "status": "rejected", "error": f"HTTP {e.code}"}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return {"ok": False, "status": "offline", "error": f"Server unreachable: {e}", "offline": True}
+    except Exception as e:
+        return {"ok": False, "status": "error", "error": str(e)[:200]}
