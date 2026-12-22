@@ -60,6 +60,14 @@ from wardriver_integrations import (
     hashcat_benchmark,
     hcxtools_pcapng_info,
     tshark_stats,
+    tshark_endpoints,
+    import_evidence,
+    list_evidence,
+    verify_evidence,
+    export_evidence,
+    evidence_metadata,
+    wireshark_available,
+    open_in_wireshark,
     STATUS_NOT_INSTALLED,
     STATUS_INSTALLED,
     STATUS_CONFIG_REQUIRED,
@@ -983,16 +991,18 @@ def tui(stdscr):
                 if not hs:
                     safe_add(stdscr, row, 5, "No .cap/.pcap/.pcapng/.hccapx files found."); row += 1
             elif dashboard_screen == 4:
-                safe_add(stdscr, row, 3, "PCAPNG / Packet Inspection (read-only)", curses.A_BOLD); row += 1
-                hs = [h for h in collect_handshakes() if h.get('name','').lower().endswith(('.pcapng', '.pcap', '.cap'))]
-                safe_add(stdscr, row, 3, f"{len(hs)} packet capture(s) available"); row += 1
-                for item in hs[:min(len(hs), h - 10)]:
-                    meta = inspect_pcapng(item.get("path", ""))
-                    fmt = meta.get("format", "?")
-                    safe_add(stdscr, row, 5, f"{item.get('name','')[:36]:<36} {fmt:<12} {item.get('size',0):>8} B  {item.get('modified','')}")
+                safe_add(stdscr, row, 3, "PCAPNG Evidence Manager", curses.A_BOLD); row += 1
+                evs = list_evidence()
+                safe_add(stdscr, row, 3, f"Evidence records: {len(evs)}"); row += 1
+                for ev in evs[:h - 10]:
+                    eid = ev.get("evidence_id", "")[:10]
+                    name = ev.get("original_name", "")[:28]
+                    fmt = ev.get("format", "?")
+                    sz = ev.get("size", 0)
+                    safe_add(stdscr, row, 5, f"{eid}  {name:<28} {fmt:<8} {sz:>8} B")
                     row += 1
                     if row >= h - 6: break
-                safe_add(stdscr, h - 5, 3, "Files are never modified or uploaded. Wireshark/tshark: use when installed.", curses.A_DIM)
+                safe_add(stdscr, h - 4, 3, "I=import capture  V=verify  E=export  W=wireshark  (read-only, originals preserved)", curses.A_DIM)
             elif dashboard_screen == 5:
                 safe_add(stdscr, row, 3, "Network Diagnostics", curses.A_BOLD); row += 1
                 safe_add(stdscr, row, 3, f"Ping / Trace / DNS available via P / T / D keys.", curses.A_DIM); row += 1
@@ -1117,6 +1127,42 @@ def tui(stdscr):
                 continue
             if key in (ord("q"), ord("Q")):
                 break
+            if dashboard_screen == 4 and key in (ord("i"), ord("I")):
+                curses.echo()
+                safe_add(stdscr, h - 3, 2, " " * (w - 4))
+                safe_add(stdscr, h - 3, 2, "Import path: ", curses.A_BOLD)
+                stdscr.refresh()
+                try:
+                    raw = stdscr.getstr(h - 3, min(w - 3, 15), 200)
+                    path = raw.decode("utf-8", errors="replace").strip()
+                except Exception:
+                    path = ""
+                curses.noecho()
+                if path:
+                    try:
+                        rec = import_evidence(path, project="default", session="")
+                        message = f"Imported {rec.evidence_id} ({rec.format})"
+                        log_event(f"Evidence imported: {rec.evidence_id}")
+                    except Exception as e:
+                        message = f"Import failed: {str(e)[:60]}"
+                stdscr.timeout(1000)
+                continue
+            if dashboard_screen == 4 and key in (ord("v"), ord("V")):
+                evs = list_evidence()
+                if evs:
+                    last = evs[-1].get("evidence_id", "")
+                    v = verify_evidence(last)
+                    message = f"Verify {last}: {'OK' if v.get('ok') else v.get('error')}"
+                stdscr.timeout(1000)
+                continue
+            if dashboard_screen == 4 and key in (ord("w"), ord("W")):
+                evs = list_evidence()
+                if evs:
+                    last = evs[-1]
+                    r = open_in_wireshark(last.get("stored_path", ""))
+                    message = r.stdout or r.error or r.status
+                stdscr.timeout(1000)
+                continue
             if dashboard_screen == 8 and key in (ord("k"), ord("K")):
                 curses.echo()
                 prompt = "Product key: "

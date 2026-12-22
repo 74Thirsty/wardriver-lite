@@ -480,3 +480,223 @@ def tool_status_report() -> dict:
                 report[name] = {"status": STATUS_CONFIG_REQUIRED, "path": exe, "version": ver,
                                 "integration": None}
     return report
+
+
+# ---------------------------------------------------------------------------
+# PCAPNG Evidence Management Subsystem (ST-WD-RECON-009)
+# ---------------------------------------------------------------------------
+
+import hashlib
+import json as _json
+import shutil as _shutil
+from pathlib import Path as _Path
+
+EVIDENCE_DIR = _Path("evidence")
+EVIDENCE_INDEX = EVIDENCE_DIR / "index.json"
+
+
+@dataclass
+class EvidenceRecord:
+    evidence_id: str
+    original_name: str
+    stored_path: str
+    sha256: str
+    size: int
+    format: str
+    project: str
+    session: str
+    imported_at: str
+    metadata: dict = field(default_factory=dict)
+
+
+def _ensure_evidence_dir():
+    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _load_index() -> list:
+    _ensure_evidence_dir()
+    if not EVIDENCE_INDEX.is_file():
+        return []
+    try:
+        data = _json.loads(EVIDENCE_INDEX.read_text())
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _save_index(records: list):
+    _ensure_evidence_dir()
+    EVIDENCE_INDEX.write_text(_json.dumps(records, indent=2))
+
+
+def _sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _detect_format(path) -> str:
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+        if head == b"\x0a\x0d\x0d\x0a":
+            return "PCAPNG"
+        if head in (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4"):
+            return "PCAP"
+        return "UNKNOWN"
+    except Exception:
+        return "UNKNOWN"
+
+
+def import_evidence(source_path: str, project: str = "default", session: str = "") -> EvidenceRecord:
+    """Import a capture file into the evidence store. Preserves original, assigns unique ID."""
+    _ensure_evidence_dir()
+    src = _Path(source_path)
+    if not src.is_file():
+        raise FileNotFoundError(f"Source not found: {source_path}")
+    import datetime as _dt
+    import uuid as _uuid
+    eid = str(_uuid.uuid4())[:12]
+    ts = _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    stored_name = f"{eid}_{src.name}"
+    stored_path = EVIDENCE_DIR / stored_name
+    _shutil.copy2(src, stored_path)
+    sha = _sha256_file(stored_path)
+    fmt = _detect_format(stored_path)
+    # Extract metadata via tshark/hcxpcapngtool (best-effort, non-fatal)
+    meta = {}
+    try:
+        r = tshark_stats(str(stored_path))
+        if r.exit_code == 0:
+            meta["tshark_stats"] = r.stdout[:2000]
+    except Exception:
+        pass
+    try:
+        r2 = hcxtools_pcapng_info(str(stored_path))
+        if r2.exit_code == 0:
+            meta["hcx_summary"] = (r2.stdout or r2.stderr)[:2000]
+    except Exception:
+        pass
+    record = EvidenceRecord(
+        evidence_id=eid,
+        original_name=src.name,
+        stored_path=str(stored_path),
+        sha256=sha,
+        size=stored_path.stat().st_size,
+        format=fmt,
+        project=project,
+        session=session,
+        imported_at=_dt.datetime.now().isoformat(),
+        metadata=meta,
+    )
+    records = _load_index()
+    records.append({
+        "evidence_id": record.evidence_id,
+        "original_name": record.original_name,
+        "stored_path": record.stored_path,
+        "sha256": record.sha256,
+        "size": record.size,
+        "format": record.format,
+        "project": record.project,
+        "session": record.session,
+        "imported_at": record.imported_at,
+        "metadata": record.metadata,
+    })
+    _save_index(records)
+    return record
+
+
+def list_evidence(project: Optional[str] = None) -> list:
+    """List all evidence records, optionally filtered by project."""
+    records = _load_index()
+    if project:
+        records = [r for r in records if r.get("project") == project]
+    return records
+
+
+def verify_evidence(evidence_id: str) -> dict:
+    """Verify integrity of an evidence record by recomputing its hash."""
+    records = _load_index()
+    for r in records:
+        if r.get("evidence_id") == evidence_id:
+            path = r.get("stored_path", "")
+            if not _Path(path).is_file():
+                return {"ok": False, "error": "File missing", "evidence_id": evidence_id}
+            current = _sha256_file(path)
+            ok = current == r.get("sha256")
+            return {"ok": ok, "evidence_id": evidence_id,
+                    "stored_hash": r.get("sha256"), "current_hash": current,
+                    "error": "" if ok else "Hash mismatch - file may be modified"}
+    return {"ok": False, "error": "Evidence ID not found", "evidence_id": evidence_id}
+
+
+def export_evidence(evidence_id: str, dest_dir: str) -> dict:
+    """Export an evidence file to a destination directory (copy, original preserved)."""
+    records = _load_index()
+    for r in records:
+        if r.get("evidence_id") == evidence_id:
+            src = _Path(r.get("stored_path", ""))
+            if not src.is_file():
+                return {"ok": False, "error": "Source file missing"}
+            dest = _Path(dest_dir)
+            dest.mkdir(parents=True, exist_ok=True)
+            target = dest / src.name
+            _shutil.copy2(src, target)
+            return {"ok": True, "source": str(src), "destination": str(target)}
+    return {"ok": False, "error": "Evidence ID not found"}
+
+
+def evidence_metadata(evidence_id: str) -> dict:
+    """Get full metadata + analysis for an evidence record."""
+    records = _load_index()
+    for r in records:
+        if r.get("evidence_id") == evidence_id:
+            path = r.get("stored_path", "")
+            meta = dict(r.get("metadata", {}))
+            # Refresh tshark stats
+            if _Path(path).is_file():
+                ts = tshark_stats(path)
+                if ts.exit_code == 0:
+                    meta["tshark_stats"] = ts.stdout[:3000]
+                ep = tshark_endpoints(path)
+                if ep.exit_code == 0:
+                    meta["endpoints"] = ep.stdout[:3000]
+            return {"evidence_id": evidence_id, "record": r, "metadata": meta}
+    return {"error": "Evidence ID not found"}
+
+
+def wireshark_available() -> dict:
+    """Check if Wireshark is available and can launch (GUI deps)."""
+    exe = shutil.which("wireshark")
+    if not exe:
+        return {"available": False, "error": "wireshark not found", "version": ""}
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=5, check=False)
+        lines = (r.stdout or r.stderr or "").strip().splitlines()
+        ver = lines[0][:80] if lines else "unknown"
+    except Exception as e:
+        return {"available": False, "error": str(e), "version": ""}
+    # Check display
+    display_ok = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return {"available": True, "version": ver, "path": exe,
+            "display": display_ok,
+            "note": "GUI requires a display (X11/Wayland)." if not display_ok else "Display available."}
+
+
+def open_in_wireshark(path: str) -> ToolResult:
+    """Launch Wireshark on a capture file (non-blocking)."""
+    exe = shutil.which("wireshark")
+    if not exe:
+        return ToolResult(tool="wireshark", command=["wireshark", path], exit_code=-1,
+                          stdout="", stderr="", duration=0, status=STATUS_NOT_INSTALLED,
+                          error="wireshark not found")
+    try:
+        proc = subprocess.Popen([exe, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return ToolResult(tool="wireshark", command=[exe, path], exit_code=0,
+                          stdout=f"Launched Wireshark (PID {proc.pid})", stderr="",
+                          duration=0, status=STATUS_OPERATIONAL)
+    except Exception as e:
+        return ToolResult(tool="wireshark", command=[exe, path], exit_code=-1,
+                          stdout="", stderr="", duration=0, status=STATUS_FAILED, error=str(e)[:200])

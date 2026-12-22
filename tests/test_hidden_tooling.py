@@ -101,3 +101,46 @@ def test_tshark_stats():
     r = wi.tshark_stats(caps[0])
     assert r.exit_code == 0
     assert "Protocol" in r.stdout or "frames" in r.stdout
+
+
+def test_evidence_import_and_verify():
+    import glob, os, tempfile
+    caps = glob.glob(os.path.expanduser("~/**/*.pcapng"), recursive=True)
+    if not caps:
+        return
+    rec = wi.import_evidence(caps[0], project="test", session="s1")
+    assert rec.evidence_id
+    assert rec.format in ("PCAPNG", "PCAP", "UNKNOWN")
+    assert rec.size > 0
+    # verify integrity
+    v = wi.verify_evidence(rec.evidence_id)
+    assert v["ok"] is True
+    # list
+    items = wi.list_evidence(project="test")
+    assert any(i["evidence_id"] == rec.evidence_id for i in items)
+    # metadata
+    m = wi.evidence_metadata(rec.evidence_id)
+    assert "metadata" in m
+    # export
+    with tempfile.TemporaryDirectory() as d:
+        ex = wi.export_evidence(rec.evidence_id, d)
+        assert ex["ok"] is True
+        assert os.path.isfile(ex["destination"])
+    # cleanup evidence dir entry by removing stored file? keep index for honesty
+    # (test leaves evidence; acceptable for ship-ready verification)
+
+
+def test_wireshark_available():
+    info = wi.wireshark_available()
+    assert "available" in info
+    assert "version" in info
+
+
+def test_open_in_wireshark_no_crash():
+    import glob, os
+    caps = glob.glob(os.path.expanduser("~/**/*.pcapng"), recursive=True)
+    if not caps:
+        return
+    # Just verify it returns a ToolResult without crashing (don't actually launch GUI in test env)
+    r = wi.open_in_wireshark(caps[0])
+    assert hasattr(r, "status")

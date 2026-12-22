@@ -1,0 +1,32 @@
+[
+  {
+    "evidence_id": "e57c5558-8f8",
+    "original_name": "wifipmkid.pcapng",
+    "stored_path": "evidence/e57c5558-8f8_wifipmkid.pcapng",
+    "sha256": "3795b34974410cd544a20a31481d5b179002e8505efaea1c5785b1a9dbada1d9",
+    "size": 99128,
+    "format": "PCAPNG",
+    "project": "test",
+    "session": "s1",
+    "imported_at": "2026-12-22T12:46:38.309013",
+    "metadata": {
+      "tshark_stats": "\n===================================================================\nProtocol Hierarchy Statistics\nFilter: \n\ndata                                     frames:1 bytes:156\nradiotap                                 frames:450 bytes:81169\n  wlan_radio                             frames:450 bytes:81169\n    wlan                                 frames:450 bytes:81169\n      wlan.mgt                           frames:46 bytes:11283\n      llc                                frames:404 bytes:69886\n        eapol                            frames:404 bytes:69886\n===================================================================\n",
+      "hcx_summary": "hcxpcapngtool 6.3.5-68-gc9dc0cc reading from e57c5558-8f8_wifipmkid.pcapng...\n\nsummary capture file\n--------------------\nfile name................................: e57c5558-8f8_wifipmkid.pcapng\nversion (pcapng).........................: 1.0\noperating system.........................: Linux 6.12.32-amd64\napplication..............................: hcxdumptool 6.2.6\ninterface name...........................: wlan0mon\ninterface vendor.........................: 00c0ca\nopenSSL version..........................: 1.0\nweak candidate...........................: 12345678\nMAC ACCESS POINT.........................: 000dc265faa6 (incremented on every new client)\nMAC CLIENT...............................: b0febd68fc45\nREPLAYCOUNT..............................: 63018\nANONCE...................................: fc0944c612c739776a2ed56d3a4851026d8eda9dd555d18bd89081bb231375c2\nSNONCE...................................: 7bc04f6b01e8ecfb8bd3478c26d7724e8bb2d4ece48e4dbc392f7dbb837495e3\ntimestamp minimum (timestamp)............: 07.07.2025 20:07:31 (1751918851)\ntimestamp maximum (timestamp)............: 07.07.2025 20:07:56 (1751918876)\nduration of the dump tool (seconds)......: 25\nused capture interfaces..................: 1\nlink layer header type...................: DLT_IEEE802_11_RADIO (127)\nendianness (capture system)..............: little endian\npackets inside...........................: 450\nframes with FCS (radiotap)...............: 450\nframes with correct FCS (crc)............: 450\npackets received on 2.4 GHz..............: 450\nESSID (total unique).....................: 15\nBEACON (total)...........................: 17\nBEACON on 2.4 GHz channel (from IE_TAG)..: 1 2 3 6 8 \nBEACON (SSID wildcard/unset).............: 2\nBEACON (SSID zeroed).....................: 1\nPROBEREQUEST (undirected)................: 1\nPROBERESPONSE (total)....................: 7\nAUTHENTICATION (total)...................: 11\nAUTHENTICATION (OPEN SYSTEM).............: 11\nEAPOL messages (total)...................: 404\n"
+    }
+  },
+  {
+    "evidence_id": "b6e71fed-82e",
+    "original_name": "e57c5558-8f8_wifipmkid.pcapng",
+    "stored_path": "evidence/b6e71fed-82e_e57c5558-8f8_wifipmkid.pcapng",
+    "sha256": "3795b34974410cd544a20a31481d5b179002e8505efaea1c5785b1a9dbada1d9",
+    "size": 99128,
+    "format": "PCAPNG",
+    "project": "test",
+    "session": "s1",
+    "imported_at": "2026-12-22T12:47:41.248147",
+    "metadata": {
+      "tshark_stats": "\n===================================================================\nProtocol Hierarchy Statistics\nFilter: \n\ndata                                     frames:1 bytes:156\nradiotap                                 frames:450 bytes:81169\n  wlan_radio                             frames:450 bytes:81169\n    wlan                                 frames:450 bytes:81169\n      wlan.mgt                           frames:46 bytes:11283\n      llc                                frames:404 bytes:69886\n        eapol                            frames:404 bytes:69886\n===================================================================\n",
+      "hcx_summary": "hcxpcapngtool 6.3.5-68-gc9dc0cc reading from b6e71fed-82e_e57c5558-8f8_wifipmkid.pcapng...\n\nsummary capture file\n--------------------\nfile name................................: b6e71fed-82e_e57c5558-8f8_wifipmkid.pcapng\nversion (pcapng).........................: 1.0\noperating system.........................: Linux 6.12.32-amd64\napplication..............................: hcxdumptool 6.2.6\ninterface name...........................: wlan0mon\ninterface vendor.........................: 00c0ca\nopenSSL version..........................: 1.0\nweak candidate...........................: 12345678\nMAC ACCESS POINT.........................: 000dc265faa6 (incremented on every new client)\nMAC CLIENT...............................: b0febd68fc45\nREPLAYCOUNT..............................: 63018\nANONCE...................................: fc0944c612c739776a2ed56d3a4851026d8eda9dd555d18bd89081bb231375c2\nSNONCE...................................: 7bc04f6b01e8ecfb8bd3478c26d7724e8bb2d4ece48e4dbc392f7dbb837495e3\ntimestamp minimum (timestamp)............: 07.07.2025 20:07:31 (1751918851)\ntimestamp maximum (timestamp)............: 07.07.2025 20:07:56 (1751918876)\nduration of the dump tool (seconds)......: 25\nused capture interfaces..................: 1\nlink layer header type...................: DLT_IEEE802_11_RADIO (127)\nendianness (capture system)..............: little endian\npackets inside...........................: 450\nframes with FCS (radiotap)...............: 450\nframes with correct FCS (crc)............: 450\npackets received on 2.4 GHz..............: 450\nESSID (total unique).....................: 15\nBEACON (total)...........................: 17\nBEACON on 2.4 GHz channel (from IE_TAG)..: 1 2 3 6 8 \nBEACON (SSID wildcard/unset).............: 2\nBEACON (SSID zeroed).....................: 1\nPROBEREQUEST (undirected)................: 1\nPROBERESPONSE (total)....................: 7\nAUTHENTICATION (total)...................: 11\nAUTHENTICATION (OPEN SYSTEM).............: 11\nEAPOL messages (total"
+    }
+  }
+]
