@@ -40,6 +40,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -48,6 +49,11 @@ from wardriver_integrations import (
     ai_is_configured,
     ask_ai_network_advisor,
     detect_hashcat_hcxtools,
+    tool_inventory_report,
+    inspect_pcapng,
+    validate_license_key,
+    license_status,
+    hashcat_command_templates,
 )
 from proxy_workspace import open_proxy_workspace
 from tool_workspace import open_tool_workspace
@@ -373,12 +379,14 @@ def ping_test():
 
 def traceroute_test():
     """Run a short traceroute and return a short summary."""
-    if shutil.which("traceroute"):
+    if shutil.which("tcptraceroute"):
+        cmd = ["tcptraceroute", "-m", "10", "1.1.1.1", "443"]
+    elif shutil.which("traceroute"):
         cmd = ["traceroute", "-m", "10", "-w", "2", "1.1.1.1"]
     elif shutil.which("tracepath"):
         cmd = ["tracepath", "-m", "10", "1.1.1.1"]
     else:
-        return False, "traceroute is not installed."
+        return False, "tcptraceroute/traceroute is not installed."
     out, err, rc = run(cmd, timeout=40)
     text = (out or err or "").strip()
     lines = text.splitlines()
@@ -552,7 +560,7 @@ def collect_handshakes():
     return found[:100]
 
 
-def export_report(config, iface, networks, live):
+def export_report(config, iface, networks, live, session_log=None):
     """Export a readable report (PDF if reportlab is available, else HTML)."""
     import html as _html
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -671,6 +679,13 @@ def export_report(config, iface, networks, live):
         else:
             story.append(Paragraph("No handshake or capture files found.", styles["Normal"]))
         story.append(Spacer(1, 6))
+        story.append(Paragraph("Session log", styles["Heading2"]))
+        if session_log:
+            for line in session_log[-200:]:
+                story.append(Paragraph(str(line), styles["Normal"]))
+        else:
+            story.append(Paragraph("No session log entries.", styles["Normal"]))
+        story.append(Spacer(1, 6))
         story.append(Paragraph("Note: keys are read from local saved profiles at export time and are not stored in the app config.", styles["Italic"] if "Italic" in styles else styles["Normal"]))
         doc.build(story)
         return True, str(path)
@@ -763,6 +778,8 @@ def export_report(config, iface, networks, live):
 <table><tr><th>Severity</th><th>ID</th><th>Finding</th><th>Evidence</th><th>Recommendation</th></tr>
 {ftrs or "<tr><td colspan=5>No findings.</td></tr>"}
 </table>
+<h2>Session log</h2>
+<pre>{_html.escape(chr(10).join(session_log or ["No session log entries."]))}</pre>
 </body></html>"""
         path.write_text(html_doc, encoding="utf-8")
         return True, str(path) + (" (PDF unavailable: " + str(e) + ")" if not isinstance(e, ImportError) else "")
@@ -814,15 +831,17 @@ def remember_network(config, n):
     old["first_seen_at"] = old.get("first_seen_at", now())
     config["known_networks"][key] = old
 
-def connect_network(network):
-    """Start an interactive connection to the network selected by the operator using the host's NetworkManager prompt. Credentials are passed to the local connection utility, not persisted by this function; callers must not log password input."""
+def connect_network(network, password=None):
+    """Start a connection to the network selected by the operator using the host's NetworkManager. When ``password`` is provided it is used directly; otherwise a secured network prompts through getpass. Credentials are passed to the local connection utility, not persisted by this function; callers must not log password input."""
     ssid = network["ssid"]
     if ssid == "<Hidden network>":
         return False, "Hidden networks are not supported by this quick-connect flow."
     security = network.get("security", "")
-    if security and security.lower() not in ("--", "none", "open"):
-        import getpass
-        password = getpass.getpass(f"Password for {ssid}: ")
+    secured = bool(security) and security.lower() not in ("--", "none", "open")
+    if secured:
+        if password is None:
+            import getpass
+            password = getpass.getpass(f"Password for {ssid}: ")
         if not password:
             return False, "No password entered."
         # Pass password as a distinct argv value; never store it in config.
@@ -872,7 +891,19 @@ def tui(stdscr):
     atomic_save(config)
     selected = 0
     detail = False
+    dashboard = False
+    dashboard_screen = 0
+    key_buffer = ""
+    session_log = []
+    peak_dbm = None
+    signal_history = []
+    def log_event(text):
+        import datetime as _dt
+        session_log.append(f"{_dt.datetime.now().strftime('%H:%M:%S')}  {text}")
+        if len(session_log) > 500:
+            del session_log[:len(session_log) - 500]
     message = "Ready. Press ? for help."
+    log_event("Session started.")
     while True:
         if time.monotonic() - last_scan > 60:
             config = discover(config)
@@ -881,10 +912,115 @@ def tui(stdscr):
             for n in networks: remember_network(config, n)
             config["history"]["last_scan_at"] = now()
             atomic_save(config)
+            log_event(f"Auto-scan: {len(networks)} networks.")
         iface = wifi_device(config)
         live = live_details(iface)
+        _dbm = live.get("signal_dbm")
+        if _dbm is not None and (peak_dbm is None or _dbm > peak_dbm):
+            peak_dbm = _dbm
+        signal_history.append(_dbm)
+        if len(signal_history) > 60:
+            del signal_history[:len(signal_history) - 60]
         h, w = stdscr.getmaxyx()
         stdscr.erase()
+        if dashboard:
+            screens = ["Overview", "Tool Inventory", "Adapter", "Captures", "PCAPNG", "Diagnostics", "Session Log", "AI Advisor", "Licensing", "About"]
+            draw_box(stdscr, 0, 0, h, w, "DEVELOPER DASHBOARD (X to exit)")
+            # Tab bar (compact, scrollable)
+            tab_str = "  ".join(f"[{s}]" if i == dashboard_screen else s for i, s in enumerate(screens))
+            safe_add(stdscr, 1, 2, tab_str[:w - 4], curses.A_BOLD)
+            safe_add(stdscr, 2, 2, "Left/Right: switch screen  •  X: exit dashboard  •  Q: quit", curses.A_DIM)
+            row = 4
+            if dashboard_screen == 0:
+                safe_add(stdscr, row, 3, "Overview", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, f"Interface: {iface or 'None'}"); row += 1
+                safe_add(stdscr, row, 3, f"Networks: {len(networks)}  •  Peak: {peak_dbm if peak_dbm is None else str(peak_dbm) + ' dBm'}"); row += 1
+                safe_add(stdscr, row, 3, f"Last scan: {int(time.monotonic()-last_scan)}s ago"); row += 1
+                safe_add(stdscr, row, 3, f"Signal: {live.get('signal_dbm')} dBm   TX: {live.get('tx_bitrate') or '—'}"); row += 1
+                safe_add(stdscr, row, 3, f"Dashboard unlocked via freewifi"); row += 1
+            elif dashboard_screen == 1:
+                safe_add(stdscr, row, 3, "Tool Inventory (detected, not auto-run)", curses.A_BOLD); row += 1
+                inv = tool_inventory_report()
+                if not inv:
+                    safe_add(stdscr, row, 5, "No tools discovered."); row += 1
+                for name, info in inv.items():
+                    status = info.get("availability", "missing")
+                    ver = (info.get("version") or "")[:40]
+                    path = (info.get("path") or "")
+                    mark = "OK" if status == "available" else "--"
+                    line = f"{mark} {name:<16} {status:<10} {ver or path}"
+                    safe_add(stdscr, row, 5, line[:w - 8], curses.color_pair(1) if status == "available" else curses.A_DIM)
+                    row += 1
+                    if row >= h - 4: break
+            elif dashboard_screen == 2:
+                safe_add(stdscr, row, 3, "Wireless Adapter", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, f"Interface: {iface or 'None'}"); row += 1
+                safe_add(stdscr, row, 3, f"SSID: {live.get('ssid') or 'Not connected'}"); row += 1
+                safe_add(stdscr, row, 3, f"BSSID: {live.get('bssid') or '—'}"); row += 1
+                safe_add(stdscr, row, 3, f"Channel: {live.get('channel') or '—'}   Freq: {live.get('frequency') or '—'}"); row += 1
+                safe_add(stdscr, row, 3, f"Signal: {live.get('signal_dbm')} dBm   TX power: {live.get('txpower_dbm')} dBm"); row += 1
+                safe_add(stdscr, row, 3, f"Gateway: {live.get('gateway') or '—'}"); row += 1
+                safe_add(stdscr, row, 3, f"Driver: {live.get('driver') or 'Unknown'}   FW: {live.get('firmware') or '—'}"); row += 1
+            elif dashboard_screen == 3:
+                safe_add(stdscr, row, 3, "Capture Files", curses.A_BOLD); row += 1
+                hs = collect_handshakes()
+                safe_add(stdscr, row, 3, f"Found {len(hs)} capture/handshake files"); row += 1
+                for item in hs[:h - 6]:
+                    safe_add(stdscr, row, 5, f"{item.get('name','')[:40]:<40} {item.get('size',0):>8} B  {item.get('modified','')}")
+                    row += 1
+                    if row >= h - 4: break
+                if not hs:
+                    safe_add(stdscr, row, 5, "No .cap/.pcap/.pcapng/.hccapx files found."); row += 1
+            elif dashboard_screen == 4:
+                safe_add(stdscr, row, 3, "PCAPNG / Packet Inspection (read-only)", curses.A_BOLD); row += 1
+                hs = [h for h in collect_handshakes() if h.get('name','').lower().endswith(('.pcapng', '.pcap', '.cap'))]
+                safe_add(stdscr, row, 3, f"{len(hs)} packet capture(s) available"); row += 1
+                for item in hs[:min(len(hs), h - 10)]:
+                    meta = inspect_pcapng(item.get("path", ""))
+                    fmt = meta.get("format", "?")
+                    safe_add(stdscr, row, 5, f"{item.get('name','')[:36]:<36} {fmt:<12} {item.get('size',0):>8} B  {item.get('modified','')}")
+                    row += 1
+                    if row >= h - 6: break
+                safe_add(stdscr, h - 5, 3, "Files are never modified or uploaded. Wireshark/tshark: use when installed.", curses.A_DIM)
+            elif dashboard_screen == 5:
+                safe_add(stdscr, row, 3, "Network Diagnostics", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, f"Ping / Trace / DNS available via P / T / D keys.", curses.A_DIM); row += 1
+                safe_add(stdscr, row, 3, f"Gateway: {live.get('gateway') or '—'}"); row += 1
+                safe_add(stdscr, row, 3, f"TX power: {live.get('txpower_dbm')} dBm"); row += 1
+                safe_add(stdscr, row, 3, f"Signal: {live.get('signal_dbm')} dBm"); row += 1
+                safe_add(stdscr, row, 3, "Hashcat templates (wordlist + custom charset) available.", curses.A_DIM); row += 1
+            elif dashboard_screen == 6:
+                safe_add(stdscr, row, 3, "Session Log", curses.A_BOLD); row += 1
+                for line in session_log[-(h - 6):]:
+                    safe_add(stdscr, row, 5, line[:w - 8])
+                    row += 1
+                    if row >= h - 4: break
+                if not session_log:
+                    safe_add(stdscr, row, 5, "No log entries yet."); row += 1
+            elif dashboard_screen == 7:
+                safe_add(stdscr, row, 3, "AI Advisor", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, "Press A on the main view to ask the advisor.", curses.A_DIM); row += 1
+                safe_add(stdscr, row, 3, f"Configured: {ai_is_configured()}"); row += 1
+                safe_add(stdscr, row, 3, "Privacy-minimized network statistics only.", curses.A_DIM); row += 1
+            elif dashboard_screen == 8:
+                safe_add(stdscr, row, 3, "Licensing", curses.A_BOLD); row += 1
+                st = license_status(config)
+                safe_add(stdscr, row, 3, f"Product: Wardriver Lite v0.1.1"); row += 1
+                safe_add(stdscr, row, 3, f"Status: {st['status']}"); row += 1
+                if st["key"]:
+                    safe_add(stdscr, row, 3, f"Key: {st['key'][:4]}-****-****-****"); row += 1
+                if st["activated"]:
+                    safe_add(stdscr, row, 3, f"Activated: {st['activated_at']}"); row += 1
+                safe_add(stdscr, row, 3, "Press K to enter a product key.", curses.A_DIM); row += 1
+                safe_add(stdscr, row, 3, "Dashboard unlock 'freewifi' is independent of licensing.", curses.A_DIM); row += 1
+            elif dashboard_screen == 9:
+                safe_add(stdscr, row, 3, "About", curses.A_BOLD); row += 1
+                safe_add(stdscr, row, 3, "Wardriver Lite — local wireless discovery & diagnostics."); row += 1
+                safe_add(stdscr, row, 3, "No network is modified without explicit operator action."); row += 1
+            safe_add(stdscr, h - 2, 2, f"Screen {dashboard_screen + 1}/{len(screens)}  •  Left/Right navigate  •  X exit", curses.A_DIM)
+            stdscr.refresh()
+            stdscr.timeout(1000)
+            continue
         if h < 22 or w < 76:
             safe_add(stdscr, 0, 0, "Wi-Fi Hunter needs a terminal at least 76 columns × 22 rows.", curses.A_BOLD)
             safe_add(stdscr, 2, 0, f"Current size: {w} × {h}")
@@ -902,14 +1038,31 @@ def tui(stdscr):
         safe_add(stdscr, 5, 3, f"Driver: {live.get('driver') or 'Unknown'}", curses.A_BOLD)
         safe_add(stdscr, 6, 3, f"Firmware: {live.get('firmware') or '—'}    Channel: {live.get('channel') or '—'}    Freq: {live.get('frequency') or '—'}")
         safe_add(stdscr, 5, w // 2, f"IPv4: {', '.join(live['ipv4']) or '—'}")
-        draw_box(stdscr, 8, 1, 5, w - 2, "LIVE SIGNAL  •  TUNER METER")
+        draw_box(stdscr, 8, 1, 9, w - 2, "LIVE SIGNAL  •  TUNER METER")
         draw_signal_meter(stdscr, 9, 3, live["signal_dbm"], 24)
         _, label = meter(live["signal_dbm"], config["preferences"], 24)
         safe_add(stdscr, 9, 30, label, curses.A_BOLD)
         txp = live.get('txpower_dbm')
         safe_add(stdscr, 10, 3, f"TX rate: {live.get('tx_bitrate') or '—'}    TX power: {txp if txp is None else f'{txp:g} dBm'}    Gateway: {live.get('gateway') or '—'}")
         safe_add(stdscr, 11, 3, f"IPv6: {', '.join(live['ipv6']) or '—'}")
-        list_y, list_h = 14, h - 18
+        safe_add(stdscr, 12, 3, f"Networks: {len(networks)}    Peak: {peak_dbm if peak_dbm is None else str(peak_dbm) + ' dBm'}")
+        safe_add(stdscr, 13, 3, f"Last scan: {int(time.monotonic()-last_scan)}s ago")
+        # Live signal sparkline history (last 60 samples).
+        _vals = [v for v in signal_history if v is not None]
+        if _vals and w > 20:
+            _lo, _hi = min(_vals), max(_vals)
+            _span = (_hi - _lo) or 1
+            _blocks = "▁▂▃▄▅▆▇█"
+            _spark = ""
+            for _v in signal_history[-(w - 12):]:
+                if _v is None:
+                    _spark += " "
+                else:
+                    _idx = int((_v - _lo) / _span * (len(_blocks) - 1))
+                    _idx = max(0, min(len(_blocks) - 1, _idx))
+                    _spark += _blocks[_idx]
+            safe_add(stdscr, 14, 3, f"History: {_spark}"[:w - 6], curses.A_DIM)
+        list_y, list_h = 16, h - 20
         draw_box(stdscr, list_y, 1, list_h, w - 2, "AVAILABLE NETWORKS  •  strongest first")
         headers = f"{'':1} {'SSID':<25} {'BSSID':<18} {'CH':>3} {'FREQ':>7} {'SIGNAL':>7}  SECURITY"
         safe_add(stdscr, list_y + 1, 3, headers, curses.A_BOLD | curses.color_pair(4))
@@ -922,15 +1075,64 @@ def tui(stdscr):
             attr = curses.A_REVERSE if i == selected else (curses.color_pair(1) if n["signal_percent"] >= 70 else curses.color_pair(2) if n["signal_percent"] >= 40 else curses.color_pair(3))
             safe_add(stdscr, row, 3, line, attr)
         safe_add(stdscr, h - 4, 2,
-                 "I tool inventory  A AI advisor  M monitor  D DNS  P ping  T trace  ? help  Q quit",
+                 "I tool inventory  A AI advisor  M monitor  D DNS  P ping  T trace  L logs  ? help  Q quit",
                  curses.A_DIM)
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
-                 f"{len(networks)} networks • scan {int(time.monotonic()-last_scan)}s ago • Widget: python3 wardriver-lite.py --widget",
-                 curses.A_DIM)
+                 f"{len(networks)} networks • scan {int(time.monotonic()-last_scan)}s ago • LIVE METRIC CARDS: python3 wardriver-lite.py --widget",
+                 curses.A_BOLD | curses.color_pair(4))
         stdscr.refresh()
         stdscr.timeout(1000)
         key = stdscr.getch()
+        # Hidden dashboard unlock: type "freewifi" on the normal TUI.
+        if 32 <= key <= 126:
+            key_buffer = (key_buffer + chr(key))[-10:]
+            if key_buffer.endswith("freewifi"):
+                dashboard = True
+                key_buffer = ""
+                message = "Developer dashboard unlocked."
+                log_event("Developer dashboard unlocked.")
+        if dashboard and key in (ord("x"), ord("X")):
+            dashboard = False
+            message = "Returned to normal view."
+            log_event("Returned to normal view.")
+        if dashboard:
+            screens_count = 10
+            if key == curses.KEY_RIGHT:
+                dashboard_screen = (dashboard_screen + 1) % screens_count
+                continue
+            if key == curses.KEY_LEFT:
+                dashboard_screen = (dashboard_screen - 1) % screens_count
+                continue
+            if key in (ord("q"), ord("Q")):
+                break
+            if dashboard_screen == 8 and key in (ord("k"), ord("K")):
+                curses.echo()
+                prompt = "Product key: "
+                safe_add(stdscr, h - 3, 2, " " * (w - 4))
+                safe_add(stdscr, h - 3, 2, prompt, curses.A_BOLD)
+                stdscr.refresh()
+                try:
+                    raw = stdscr.getstr(h - 3, min(w - 3, len(prompt) + 2), 120)
+                    entered = raw.decode("utf-8", errors="replace").strip()
+                except Exception:
+                    entered = ""
+                curses.noecho()
+                ok, msg = validate_license_key(entered)
+                if ok:
+                    config.setdefault("license", {})
+                    config["license"]["key"] = entered.upper()
+                    config["license"]["status"] = msg
+                    config["license"]["activated"] = True
+                    config["license"]["activated_at"] = now()
+                    atomic_save(config)
+                    message = "License: " + msg
+                    log_event("License key entered.")
+                else:
+                    message = "License: " + msg
+                stdscr.timeout(1000)
+                continue
+            continue
         if key in (ord("q"), ord("Q")):
             break
         elif key == curses.KEY_UP and networks:
@@ -945,6 +1147,7 @@ def tui(stdscr):
             config["history"]["last_scan_at"] = now()
             atomic_save(config)
             message = scan_error or f"Scan complete: {len(networks)} networks found."
+            log_event(f"Scan: {len(networks)} networks. {scan_error or ''}".strip())
         elif key in (ord("r"), ord("R")):
             config = discover(config)
             networks, scan_error = scan_networks()
@@ -952,6 +1155,7 @@ def tui(stdscr):
             for n in networks: remember_network(config, n)
             atomic_save(config)
             message = scan_error or "Adapter and tool inventory refreshed."
+            log_event("Refreshed adapter and tool inventory.")
         elif key in (ord("m"), ord("M")):
             iface = wifi_device(config)
             curses.endwin()
@@ -1068,9 +1272,21 @@ def tui(stdscr):
             ok, result = restart_wpa_supplicant()
             message = ("WPA: " if ok else "WPA failed: ") + result
         elif key in (10, 13, curses.KEY_ENTER) and networks:
-            n = networks[selected]
-            message = (f"{n['ssid']} | BSSID {n['bssid']} | channel {n['channel']} | "
-                       f"{n['frequency']} MHz | {n['signal_percent']}% | {n['security']}")
+            # curses is suspended while getpass prompts in the terminal.
+            curses.endwin()
+            ok, result = connect_network(networks[selected])
+            config["history"]["last_connected"] = {"ssid": networks[selected]["ssid"],
+                                                    "bssid": networks[selected]["bssid"],
+                                                    "at": now()} if ok else config["history"].get("last_connected")
+            if ok: remember_network(config, networks[selected])
+            atomic_save(config)
+            message = result.replace("\n", " ")[:w - 8]
+            log_event(f"Connect {networks[selected]['ssid']}: {result.strip()[:80]}")
+            stdscr.clear()
+            stdscr.refresh()
+            # Reinitialize curses after external terminal prompt.
+            curses.reset_prog_mode()
+            curses.curs_set(0)
         elif key in (ord("?"), ord("h"), ord("H")):
             stdscr.erase()
             draw_box(stdscr, 2, 2, min(19, h - 4), w - 4, "WI-FI HUNTER — QUICK HELP")
@@ -1083,6 +1299,7 @@ def tui(stdscr):
                 "I             Show Hashcat/HCXTools presence and version inventory only",
                 "A             Ask the opt-in AI network-health advisor",
                 "E             Export a PDF/HTML report",
+                "L             View session log",
                 "+ / -         Raise or lower TX power (if supported)",
                 "M             Toggle monitor mode",
                 "D             Flush DNS cache",
@@ -1114,11 +1331,23 @@ def tui(stdscr):
             stdscr.timeout(-1)
             stdscr.getch()
             stdscr.timeout(1000)
+        elif key in (ord("l"), ord("L")):
+            stdscr.erase()
+            draw_box(stdscr, 2, 2, min(h - 4, 24), w - 4, "SESSION LOG")
+            lines = session_log[-(min(h - 6, 22)):] if session_log else ["No log entries yet."]
+            for idx, line in enumerate(lines):
+                safe_add(stdscr, 4 + idx, 4, line[:w - 8])
+            safe_add(stdscr, h - 3, 4, "Press any key to return.", curses.A_DIM)
+            stdscr.refresh()
+            stdscr.timeout(-1)
+            stdscr.getch()
+            stdscr.timeout(1000)
         elif key in (ord("e"), ord("E")):
             iface = wifi_device(config)
             live = live_details(iface)
-            ok, path = export_report(config, iface, networks, live)
+            ok, path = export_report(config, iface, networks, live, session_log)
             message = ("Exported report: " + path) if ok else ("Export failed: " + str(path))
+            log_event(message)
         elif key in (ord("+"), ord("=")):
             iface = wifi_device(config)
             current = get_txpower(iface)
@@ -1154,6 +1383,7 @@ def tui(stdscr):
             if ok: remember_network(config, networks[selected])
             atomic_save(config)
             message = result.replace("\n", " ")[:w - 8]
+            log_event(f"Connect {networks[selected]['ssid']}: {result.strip()[:80]}")
             stdscr.clear()
             stdscr.refresh()
             # Reinitialize curses after external terminal prompt.
@@ -1164,10 +1394,10 @@ def tui(stdscr):
     atomic_save(config)
 
 def widget():
-    """Launch the full desktop wireless-visibility console. The Tk interface is deliberately read-only: it displays local adapter state and nearby-network metadata without initiating connections, changing radio settings, or launching audit utilities."""
+    """Launch the full desktop wireless-visibility console. It displays local adapter state and nearby-network metadata, and provides explicit local diagnostics and radio-mode actions."""
     try:
         import tkinter as tk
-        from tkinter import ttk
+        from tkinter import ttk, messagebox, simpledialog
     except ImportError:
         print("Tkinter is not installed. Install your distro's python3-tk package to use --widget.")
         return 2
@@ -1186,7 +1416,7 @@ def widget():
         "text": "#e7f4ff", "muted": "#86a4ba", "green": "#5cf2b0",
         "yellow": "#ffd166", "red": "#ff647c", "selected": "#15364b",
     }
-    root.option_add("*Font", "DejaVu Sans 10")
+    root.option_add("*Font", "{DejaVu Sans} 10")
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure("Treeview", background=C["panel"], foreground=C["text"],
@@ -1210,6 +1440,8 @@ def widget():
              font=("DejaVu Sans", 23, "bold")).pack(anchor="w")
     tk.Label(brand, text="L I T E   /   W I R E L E S S   S I T U A T I O N   C O N S O L E",
              bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 8)).pack(anchor="w", pady=(1, 0))
+    wifi_canvas = tk.Canvas(header, width=46, height=34, bg=C["bg"], highlightthickness=0)
+    wifi_canvas.pack(side="left", padx=(14, 0))
     live_badge = tk.Label(header, text="●  LOCAL TELEMETRY", bg=C["bg"], fg=C["green"],
                           font=("DejaVu Sans Mono", 9, "bold"))
     live_badge.pack(side="right", anchor="center")
@@ -1232,13 +1464,14 @@ def widget():
         cards.grid_columnconfigure(metric_column, weight=1, uniform="metric")
 
     def metric_card(column, label, value, accent):
-        card = tk.Frame(cards, bg=C["panel"], highlightbackground=C["line"], highlightthickness=1)
-        card.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 6, 0 if column == 2 else 6))
+        card = tk.Frame(cards, bg=C["panel"], highlightbackground=accent, highlightthickness=2)
+        card.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0 if column == 2 else 8),
+                  ipady=4)
         tk.Label(card, text=label, bg=C["panel"], fg=C["muted"],
-                 font=("DejaVu Sans Mono", 8, "bold")).pack(anchor="w", padx=13, pady=(10, 2))
+                 font=("DejaVu Sans Mono", 9, "bold")).pack(anchor="w", padx=14, pady=(10, 2))
         value_label = tk.Label(card, text=value, bg=C["panel"], fg=accent,
-                               font=("DejaVu Sans", 18, "bold"))
-        value_label.pack(anchor="w", padx=13, pady=(0, 10))
+                               font=("DejaVu Sans", 22, "bold"))
+        value_label.pack(anchor="w", padx=14, pady=(0, 12))
         return value_label
 
     signal_metric = metric_card(0, "SIGNAL STRENGTH", "— dBm", C["green"])
@@ -1260,6 +1493,10 @@ def widget():
                              bg=C["panel"], fg=C["muted"], anchor="w",
                              font=("DejaVu Sans Mono", 9))
     signal_detail.pack(fill="x", pady=(5, 0))
+    tk.Label(signal_body, text="SIGNAL HISTORY", bg=C["panel"], fg=C["muted"],
+             font=("DejaVu Sans Mono", 8, "bold")).pack(anchor="w", pady=(8, 2))
+    history_canvas = tk.Canvas(signal_body, height=64, bg=C["panel2"], highlightthickness=0)
+    history_canvas.pack(fill="x")
 
     adapter_panel = panel(middle, "Adapter diagnostics", "LOCAL HOST")
     adapter_panel.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
@@ -1310,8 +1547,69 @@ def widget():
 
     last_scan = [0.0]
     cached_networks = []
+    selected_net = {"value": None}
+    row_networks = {}
+    signal_history = []
+    wifi_phase = [0]
+    last_dbm = [None]
+
+    def draw_wifi_icon(dbm):
+        wifi_canvas.delete("all")
+        phase = wifi_phase[0] = (wifi_phase[0] + 1) % 4
+        if dbm is None:
+            active = 0
+            color = C["muted"]
+        elif dbm >= -55:
+            active, color = 4, C["green"]
+        elif dbm >= -65:
+            active, color = 3, C["green"]
+        elif dbm >= -75:
+            active, color = 2, C["yellow"]
+        else:
+            active, color = 1, C["red"]
+        pulse = 1 if active > 0 and phase in (1, 2) else 0
+        shown = min(4, active + pulse) if active > 0 else 0
+        x, base_y = 4, 28
+        bar_w, gap = 7, 3
+        heights = [8, 14, 20, 26]
+        for i, hgt in enumerate(heights, start=1):
+            fill = color if i <= shown else C["line"]
+            wifi_canvas.create_rectangle(x, base_y - hgt, x + bar_w, base_y, fill=fill, outline="")
+            x += bar_w + gap
+        dot = C["green"] if active else C["red"]
+        wifi_canvas.create_oval(2, 2, 8, 8, fill=dot, outline="")
+
+    def draw_history():
+        history_canvas.delete("all")
+        w = max(120, history_canvas.winfo_width())
+        h = 46
+        for y in (10, 22, 34):
+            history_canvas.create_line(0, y, w, y, fill=C["line"])
+        if not signal_history:
+            history_canvas.create_text(8, h // 2, anchor="w", text="No signal samples yet",
+                                      fill=C["muted"], font=("DejaVu Sans Mono", 8))
+            return
+        points = signal_history[-60:]
+        n = len(points)
+        step = w / max(1, 59)
+        coords = []
+        for i, val in enumerate(points):
+            x = i * step if n > 1 else w - 2
+            if val is None:
+                y = h - 4
+            else:
+                ratio = max(0.0, min(1.0, (val + 100.0) / 50.0))
+                y = (h - 6) - ratio * (h - 12)
+            coords.extend((x, y))
+        if len(coords) >= 4:
+            history_canvas.create_line(*coords, fill=C["cyan"], width=2, smooth=True)
+        last = points[-1]
+        label = "—" if last is None else f"{last} dBm"
+        history_canvas.create_text(w - 6, 8, anchor="ne", text=label,
+                                   fill=C["text"], font=("DejaVu Sans Mono", 8, "bold"))
 
     def draw_signal(dbm):
+        draw_wifi_icon(dbm)
         signal_canvas.delete("all")
         width = max(300, signal_canvas.winfo_width())
         baseline = 53
@@ -1324,6 +1622,7 @@ def widget():
         if dbm is None:
             signal_canvas.create_text(8, 39, anchor="w", text="NO ACTIVE LINK",
                                       fill=C["muted"], font=("DejaVu Sans Mono", 9))
+            draw_history()
             return
         ratio = max(0.0, min(1.0, (dbm + 100.0) / 50.0))
         fill = int(width * ratio)
@@ -1335,13 +1634,16 @@ def widget():
         for tick in range(1, 10):
             x = width * tick / 10
             signal_canvas.create_line(x, 25, x, 53, fill=C["bg"])
+        draw_history()
 
     def selected_network(_event=None):
         chosen = table.selection()
         if not chosen:
+            selected_net["value"] = None
             return
         item = table.item(chosen[0], "values")
         status.config(text=f"SELECTED  //  {item[0]}   •   CHANNEL {item[1]}   •   {item[3]}% SIGNAL")
+        selected_net["value"] = row_networks.get(chosen[0])
 
     table.bind("<<TreeviewSelect>>", selected_network)
 
@@ -1358,24 +1660,34 @@ def widget():
                 atomic_save(config)
                 for row in table.get_children():
                     table.delete(row)
+                row_networks.clear()
+                selected_net["value"] = None
                 for network in found:
                     quality = network["signal_percent"]
                     tag = "connected" if network["in_use"] else "strong" if quality >= 70 else "fair" if quality >= 40 else "weak"
-                    table.insert("", "end", values=(
+                    iid = table.insert("", "end", values=(
                         network["ssid"], network["channel"],
                         network["frequency"], f"{quality}%", network["security"]),
                         tags=(tag,))
+                    row_networks[iid] = network
                 network_metric.config(text=str(len(found)))
                 status.config(text=error.upper() if error else
                               f"DISCOVERY COMPLETE  //  {len(found)} NETWORKS  //  LOCAL ONLY")
             live = live_details(wifi_device(config))
             iface = wifi_device(config) or "Unavailable"
             dbm = live.get("signal_dbm")
+            signal_history.append(dbm)
+            if len(signal_history) > 120:
+                del signal_history[: len(signal_history) - 120]
+            last_dbm[0] = dbm
             signal_metric.config(text="— dBm" if dbm is None else f"{dbm} dBm",
                                  fg=C["muted"] if dbm is None else
                                  C["green"] if dbm >= -55 else C["yellow"] if dbm >= -70 else C["red"])
             adapter_metric.config(text=iface)
             draw_signal(dbm)
+            signal_detail.config(text=(
+                f"Live sample: {'—' if dbm is None else str(dbm) + ' dBm'}   •   "
+                f"Samples: {len(signal_history)}   •   Interface: {iface}"))
             txp = live.get("txpower_dbm")
             adapter_value.config(text=(
                 f"Interface     {iface}\n"
@@ -1396,6 +1708,94 @@ def widget():
         root.update_idletasks()
         refresh(scan=True)
 
+    def run_action(label, fn, confirm=None, on_success=None):
+        if confirm:
+            if not messagebox.askyesno("Confirm action", confirm, parent=root):
+                return
+        status.config(text=f"{label.upper()}  //  RUNNING…")
+        root.update_idletasks()
+
+        def worker():
+            try:
+                ok, result = fn()
+            except Exception as exc:
+                ok, result = False, f"{type(exc).__name__}: {exc}"
+
+            def show():
+                nonlocal config
+                prefix = "OK" if ok else "FAILED"
+                status.config(text=f"{label.upper()}  //  {prefix}  //  {str(result)[:160]}")
+                if label == "Monitor mode":
+                    config = discover(config)
+                    refresh(scan=False)
+                if ok and on_success is not None:
+                    try:
+                        on_success()
+                    except Exception as exc:
+                        status.config(text=f"{label.upper()}  //  FAILED  //  {str(exc)[:160]}")
+            root.after(0, show)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def do_ping():
+        return ping_test()
+
+    def do_trace():
+        return traceroute_test()
+
+    def do_dns():
+        run_action("DNS refresh", refresh_dns,
+                   confirm="This will flush the local DNS cache or reload NetworkManager. Continue?")
+
+    def do_monitor():
+        iface = wifi_device(config) or wifi_device(discover(config))
+        if not iface:
+            status.config(text="MONITOR MODE  //  FAILED  //  No Wi-Fi interface found.")
+            return
+        run_action("Monitor mode",
+                   lambda: toggle_monitor_mode(iface),
+                   confirm=f"This will switch {iface} between managed and monitor mode. It can disconnect Wi-Fi. Continue?")
+
+    def do_connect():
+        network = selected_net.get("value")
+        if not network:
+            chosen = table.selection()
+            if chosen:
+                network = row_networks.get(chosen[0])
+        if not network:
+            status.config(text="CONNECT  //  FAILED  //  Select a network first.")
+            return
+        security = network.get("security", "")
+        secured = bool(security) and security.lower() not in ("--", "none", "open")
+        password = None
+        if secured:
+            password = simpledialog.askstring(
+                "Connect to Wi-Fi",
+                f"Password for {network.get('ssid')}:\n(leave blank to cancel)",
+                show="*", parent=root)
+            if password is None:
+                status.config(text="CONNECT  //  CANCELLED")
+                return
+            if not password:
+                status.config(text="CONNECT  //  FAILED  //  No password entered.")
+                return
+
+        def on_success():
+            nonlocal config
+            config["history"]["last_connected"] = {
+                "ssid": network.get("ssid"),
+                "bssid": network.get("bssid"),
+                "at": now(),
+            }
+            remember_network(config, network)
+            atomic_save(config)
+            refresh(scan=True)
+
+        run_action("Connect", lambda: connect_network(network, password=password),
+                   on_success=on_success)
+
+
+
     action_button("↻  RESCAN", rescan, primary=True).pack(side="right", padx=(8, 0))
     action_button("PROXY COMMAND",
                   lambda: open_proxy_workspace(root, APP_DIR / "proxy_profiles.json", C)).pack(side="right", padx=(8, 0))
@@ -1404,16 +1804,33 @@ def widget():
         discover_fn=discover, wifi_device_fn=wifi_device,
         live_details_fn=live_details, ping_fn=ping_test,
         traceroute_fn=traceroute_test, refresh_dns_fn=refresh_dns,
+        toggle_monitor_fn=toggle_monitor_mode,
         detect_integrations_fn=detect_hashcat_hcxtools,
         ai_configured_fn=ai_is_configured,
         ai_advisor_fn=ask_ai_network_advisor,
         networks_fn=lambda: list(cached_networks),
     )).pack(side="right", padx=(8, 0))
+    action_button("CONNECT", do_connect).pack(side="right", padx=(8, 0))
+    action_button("MONITOR", do_monitor).pack(side="right", padx=(8, 0))
+    action_button("DNS", do_dns).pack(side="right", padx=(8, 0))
+    action_button("TRACE", lambda: run_action("Traceroute", do_trace)).pack(side="right", padx=(8, 0))
+    action_button("PING", lambda: run_action("Ping gateway", do_ping)).pack(side="right", padx=(8, 0))
     action_button("REFRESH", lambda: refresh(scan=False)).pack(side="right")
-    tk.Label(footer, text="AUTHORIZED LOCAL VISIBILITY  •  NO ACTIVE AUDIT",
+    tk.Label(footer, text="AUTHORIZED LOCAL USE  •  ACTIONS ARE EXPLICIT",
              bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 7)).pack(side="right", padx=12)
 
+    def animate_wifi():
+        draw_wifi_icon(last_dbm[0])
+        # Pulse the live badge for a "live" feel.
+        try:
+            pulse_on = (int(time.time() * 2) % 2 == 0)
+            live_badge.config(fg=C["green"] if pulse_on else C["muted"])
+        except Exception:
+            pass
+        root.after(450, animate_wifi)
+
     root.after(150, lambda: refresh(scan=True))
+    root.after(450, animate_wifi)
     root.mainloop()
     return 0
 

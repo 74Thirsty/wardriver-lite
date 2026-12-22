@@ -73,6 +73,114 @@ def _version_for(executable: str) -> str:
     return banner[0][:180] if banner else "version unavailable"
 
 
+SYSTEM_TOOL_CANDIDATES = {
+    "nmcli": ("nmcli",),
+    "iw": ("iw",),
+    "ip": ("ip",),
+    "rfkill": ("rfkill",),
+    "iwconfig": ("iwconfig",),
+    "ethtool": ("ethtool",),
+    "nmap": ("nmap",),
+    "tcpdump": ("tcpdump",),
+    "tshark": ("tshark",),
+    "wireshark": ("wireshark",),
+    "tcptraceroute": ("tcptraceroute",),
+    "traceroute": ("traceroute",),
+    "tracepath": ("tracepath",),
+    "hashcat": ("hashcat",),
+    "hcxdumptool": ("hcxdumptool",),
+    "hcxpcapngtool": ("hcxpcapngtool",),
+    "hcxhashtool": ("hcxhashtool",),
+    "hcxlabtool": ("hcxlabtool",),
+    "burpsuite": ("burpsuite", "burp"),
+    "kismet": ("kismet",),
+}
+
+
+def tool_inventory_report() -> dict[str, dict[str, str]]:
+    """Build a read-only inventory of all supported system tools.
+
+    Each entry reports: installed (bool), path, version, and availability.
+    No tool is executed beyond a version query. This is the framework used
+    by the dashboard Tool Inventory screen.
+    """
+    inventory: dict[str, dict[str, str]] = {}
+    for name, candidates in SYSTEM_TOOL_CANDIDATES.items():
+        executable = next((shutil.which(item) for item in candidates
+                           if shutil.which(item)), None)
+        inventory[name] = {
+            "installed": "yes" if executable else "no",
+            "path": executable or "",
+            "version": _version_for(executable) if executable else "not installed",
+            "availability": "available" if executable else "missing",
+        }
+    return inventory
+
+
+import re as _re
+
+
+def inspect_pcapng(path):
+    """Read-only inspection of a capture file: size, magic, format, mtime. Never modifies."""
+    info = {"path": str(path), "exists": False, "size": 0, "magic": "", "modified": "", "error": "", "format": "Unknown"}
+    try:
+        from pathlib import Path as _P
+        p = _P(path)
+        if not p.is_file():
+            info["error"] = "File not found."
+            return info
+        info["exists"] = True
+        st = p.stat()
+        info["size"] = st.st_size
+        import datetime as _dt
+        info["modified"] = _dt.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+        with p.open("rb") as f:
+            head = f.read(16)
+        info["magic"] = head.hex()
+        if head[:4] == b"\x0a\x0d\x0d\x0a":
+            info["format"] = "PCAPNG"
+        elif head[:4] in (b"\xd4\xc3\xb2\xa1", b"\xa1\xb2\xc3\xd4"):
+            info["format"] = "PCAP (classic)"
+    except OSError as e:
+        info["error"] = str(e)[:120]
+    return info
+
+
+def validate_license_key(key):
+    """Validate a product key format. Returns (ok, message). No network call."""
+    key = (key or "").strip().upper()
+    if not key:
+        return False, "No key entered."
+    if _re.fullmatch(r"[A-Z0-9]{4}(-[A-Z0-9]{4}){3}", key):
+        return True, "Key format accepted. Activation pending (offline validation)."
+    if len(key) >= 8:
+        return True, "Key accepted (free-form). Activation pending."
+    return False, "Key too short. Use XXXX-XXXX-XXXX-XXXX or any 8+ char key."
+
+
+def license_status(config):
+    """Return license state from config."""
+    lic = (config or {}).get("license", {}) or {}
+    return {
+        "key": lic.get("key", ""),
+        "activated": bool(lic.get("activated", False)),
+        "activated_at": lic.get("activated_at"),
+        "status": lic.get("status", "not activated"),
+    }
+
+
+def hashcat_command_templates(capture_path, wordlist=None, charset=None, mode=22000):
+    """Build read-only hashcat command templates. Templates only, never executed."""
+    templates = []
+    base = ["hashcat", "-m", str(mode), str(capture_path)]
+    if wordlist:
+        templates.append({"name": "Wordlist", "cmd": base + [str(wordlist)]})
+    if charset:
+        templates.append({"name": "Custom charset", "cmd": base + ["-a", "3", "?" + charset]})
+    templates.append({"name": "Wordlist (default)", "cmd": base + ["/usr/share/wordlists/rockyou.txt"]})
+    return templates
+
+
 def detect_hashcat_hcxtools() -> dict[str, dict[str, str]]:
     """Inventory known Hashcat/HCXTools executables without running workflows.
 

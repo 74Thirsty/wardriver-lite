@@ -40,6 +40,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -843,15 +844,17 @@ def remember_network(config, n):
     old["first_seen_at"] = old.get("first_seen_at", now())
     config["known_networks"][key] = old
 
-def connect_network(network):
-    """Start an interactive connection to the network selected by the operator using the host's NetworkManager prompt. Credentials are passed to the local connection utility, not persisted by this function; callers must not log password input."""
+def connect_network(network, password=None):
+    """Start a connection to the network selected by the operator using the host's NetworkManager. When ``password`` is provided it is used directly; otherwise a secured network prompts through getpass. Credentials are passed to the local connection utility, not persisted by this function; callers must not log password input."""
     ssid = network["ssid"]
     if ssid == "<Hidden network>":
         return False, "Hidden networks are not supported by this quick-connect flow."
     security = network.get("security", "")
-    if security and security.lower() not in ("--", "none", "open"):
-        import getpass
-        password = getpass.getpass(f"Password for {ssid}: ")
+    secured = bool(security) and security.lower() not in ("--", "none", "open")
+    if secured:
+        if password is None:
+            import getpass
+            password = getpass.getpass(f"Password for {ssid}: ")
         if not password:
             return False, "No password entered."
         # Pass password as a distinct argv value; never store it in config.
@@ -1193,10 +1196,10 @@ def tui(stdscr):
     atomic_save(config)
 
 def widget():
-    """Launch the full desktop wireless-visibility console. The Tk interface is deliberately read-only: it displays local adapter state and nearby-network metadata without initiating connections, changing radio settings, or launching audit utilities."""
+    """Launch the full desktop wireless-visibility console. It displays local adapter state and nearby-network metadata, and provides explicit local diagnostics and radio-mode actions."""
     try:
         import tkinter as tk
-        from tkinter import ttk
+        from tkinter import ttk, messagebox, simpledialog
     except ImportError:
         print("Tkinter is not installed. Install your distro's python3-tk package to use --widget.")
         return 2
@@ -1215,7 +1218,7 @@ def widget():
         "text": "#e7f4ff", "muted": "#86a4ba", "green": "#5cf2b0",
         "yellow": "#ffd166", "red": "#ff647c", "selected": "#15364b",
     }
-    root.option_add("*Font", "DejaVu Sans 10")
+    root.option_add("*Font", "{DejaVu Sans} 10")
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure("Treeview", background=C["panel"], foreground=C["text"],
@@ -1239,6 +1242,8 @@ def widget():
              font=("DejaVu Sans", 23, "bold")).pack(anchor="w")
     tk.Label(brand, text="L I T E   /   W I R E L E S S   S I T U A T I O N   C O N S O L E",
              bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 8)).pack(anchor="w", pady=(1, 0))
+    wifi_canvas = tk.Canvas(header, width=46, height=34, bg=C["bg"], highlightthickness=0)
+    wifi_canvas.pack(side="left", padx=(14, 0))
     live_badge = tk.Label(header, text="●  LOCAL TELEMETRY", bg=C["bg"], fg=C["green"],
                           font=("DejaVu Sans Mono", 9, "bold"))
     live_badge.pack(side="right", anchor="center")
@@ -1289,6 +1294,10 @@ def widget():
                              bg=C["panel"], fg=C["muted"], anchor="w",
                              font=("DejaVu Sans Mono", 9))
     signal_detail.pack(fill="x", pady=(5, 0))
+    tk.Label(signal_body, text="SIGNAL HISTORY", bg=C["panel"], fg=C["muted"],
+             font=("DejaVu Sans Mono", 8, "bold")).pack(anchor="w", pady=(8, 2))
+    history_canvas = tk.Canvas(signal_body, height=46, bg=C["panel2"], highlightthickness=0)
+    history_canvas.pack(fill="x")
 
     adapter_panel = panel(middle, "Adapter diagnostics", "LOCAL HOST")
     adapter_panel.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
@@ -1339,8 +1348,70 @@ def widget():
 
     last_scan = [0.0]
     cached_networks = []
+    selected_net = {"value": None}
+    row_networks = {}
+    signal_history = []
+    wifi_phase = [0]
+    last_dbm = [None]
+
+    def draw_wifi_icon(dbm):
+        wifi_canvas.delete("all")
+        phase = wifi_phase[0] = (wifi_phase[0] + 1) % 4
+        if dbm is None:
+            active = 0
+            color = C["muted"]
+        elif dbm >= -55:
+            active, color = 4, C["green"]
+        elif dbm >= -65:
+            active, color = 3, C["green"]
+        elif dbm >= -75:
+            active, color = 2, C["yellow"]
+        else:
+            active, color = 1, C["red"]
+        # Pulse one extra bar when there is a live link.
+        pulse = 1 if active > 0 and phase in (1, 2) else 0
+        shown = min(4, active + pulse) if active > 0 else 0
+        x, base_y = 4, 28
+        bar_w, gap = 7, 3
+        heights = [8, 14, 20, 26]
+        for i, hgt in enumerate(heights, start=1):
+            fill = color if i <= shown else C["line"]
+            wifi_canvas.create_rectangle(x, base_y - hgt, x + bar_w, base_y, fill=fill, outline="")
+            x += bar_w + gap
+        dot = C["green"] if active else C["red"]
+        wifi_canvas.create_oval(2, 2, 8, 8, fill=dot, outline="")
+
+    def draw_history():
+        history_canvas.delete("all")
+        w = max(120, history_canvas.winfo_width())
+        h = 46
+        for y in (10, 22, 34):
+            history_canvas.create_line(0, y, w, y, fill=C["line"])
+        if not signal_history:
+            history_canvas.create_text(8, h // 2, anchor="w", text="No signal samples yet",
+                                      fill=C["muted"], font=("DejaVu Sans Mono", 8))
+            return
+        points = signal_history[-60:]
+        n = len(points)
+        step = w / max(1, 59)
+        coords = []
+        for i, val in enumerate(points):
+            x = i * step if n > 1 else w - 2
+            if val is None:
+                y = h - 4
+            else:
+                ratio = max(0.0, min(1.0, (val + 100.0) / 50.0))
+                y = (h - 6) - ratio * (h - 12)
+            coords.extend((x, y))
+        if len(coords) >= 4:
+            history_canvas.create_line(*coords, fill=C["cyan"], width=2, smooth=True)
+        last = points[-1]
+        label = "—" if last is None else f"{last} dBm"
+        history_canvas.create_text(w - 6, 8, anchor="ne", text=label,
+                                   fill=C["text"], font=("DejaVu Sans Mono", 8, "bold"))
 
     def draw_signal(dbm):
+        draw_wifi_icon(dbm)
         signal_canvas.delete("all")
         width = max(300, signal_canvas.winfo_width())
         baseline = 53
@@ -1353,6 +1424,7 @@ def widget():
         if dbm is None:
             signal_canvas.create_text(8, 39, anchor="w", text="NO ACTIVE LINK",
                                       fill=C["muted"], font=("DejaVu Sans Mono", 9))
+            draw_history()
             return
         ratio = max(0.0, min(1.0, (dbm + 100.0) / 50.0))
         fill = int(width * ratio)
@@ -1364,13 +1436,16 @@ def widget():
         for tick in range(1, 10):
             x = width * tick / 10
             signal_canvas.create_line(x, 25, x, 53, fill=C["bg"])
+        draw_history()
 
     def selected_network(_event=None):
         chosen = table.selection()
         if not chosen:
+            selected_net["value"] = None
             return
         item = table.item(chosen[0], "values")
         status.config(text=f"SELECTED  //  {item[0]}   •   CHANNEL {item[1]}   •   {item[3]}% SIGNAL")
+        selected_net["value"] = row_networks.get(chosen[0])
 
     table.bind("<<TreeviewSelect>>", selected_network)
 
@@ -1387,24 +1462,34 @@ def widget():
                 atomic_save(config)
                 for row in table.get_children():
                     table.delete(row)
+                row_networks.clear()
+                selected_net["value"] = None
                 for network in found:
                     quality = network["signal_percent"]
                     tag = "connected" if network["in_use"] else "strong" if quality >= 70 else "fair" if quality >= 40 else "weak"
-                    table.insert("", "end", values=(
+                    iid = table.insert("", "end", values=(
                         network["ssid"], network["channel"],
                         network["frequency"], f"{quality}%", network["security"]),
                         tags=(tag,))
+                    row_networks[iid] = network
                 network_metric.config(text=str(len(found)))
                 status.config(text=error.upper() if error else
                               f"DISCOVERY COMPLETE  //  {len(found)} NETWORKS  //  LOCAL ONLY")
             live = live_details(wifi_device(config))
             iface = wifi_device(config) or "Unavailable"
             dbm = live.get("signal_dbm")
+            signal_history.append(dbm)
+            if len(signal_history) > 120:
+                del signal_history[: len(signal_history) - 120]
             signal_metric.config(text="— dBm" if dbm is None else f"{dbm} dBm",
                                  fg=C["muted"] if dbm is None else
                                  C["green"] if dbm >= -55 else C["yellow"] if dbm >= -70 else C["red"])
             adapter_metric.config(text=iface)
+            last_dbm[0] = dbm
             draw_signal(dbm)
+            signal_detail.config(text=(
+                f"Live sample: {'—' if dbm is None else str(dbm) + ' dBm'}   •   "
+                f"Samples: {len(signal_history)}   •   Interface: {iface}"))
             txp = live.get("txpower_dbm")
             adapter_value.config(text=(
                 f"Interface     {iface}\n"
@@ -1425,6 +1510,92 @@ def widget():
         root.update_idletasks()
         refresh(scan=True)
 
+    def run_action(label, fn, confirm=None, on_success=None):
+        if confirm:
+            if not messagebox.askyesno("Confirm action", confirm, parent=root):
+                return
+        status.config(text=f"{label.upper()}  //  RUNNING…")
+        root.update_idletasks()
+
+        def worker():
+            try:
+                ok, result = fn()
+            except Exception as exc:
+                ok, result = False, f"{type(exc).__name__}: {exc}"
+
+            def show():
+                nonlocal config
+                prefix = "OK" if ok else "FAILED"
+                status.config(text=f"{label.upper()}  //  {prefix}  //  {str(result)[:160]}")
+                if label == "Monitor mode":
+                    config = discover(config)
+                    refresh(scan=False)
+                if ok and on_success is not None:
+                    try:
+                        on_success()
+                    except Exception as exc:
+                        status.config(text=f"{label.upper()}  //  FAILED  //  {str(exc)[:160]}")
+            root.after(0, show)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def do_ping():
+        return ping_test()
+
+    def do_trace():
+        return traceroute_test()
+
+    def do_dns():
+        run_action("DNS refresh", refresh_dns,
+                   confirm="This will flush the local DNS cache or reload NetworkManager. Continue?")
+
+    def do_monitor():
+        iface = wifi_device(config) or wifi_device(discover(config))
+        if not iface:
+            status.config(text="MONITOR MODE  //  FAILED  //  No Wi-Fi interface found.")
+            return
+        run_action("Monitor mode",
+                   lambda: toggle_monitor_mode(iface),
+                   confirm=f"This will switch {iface} between managed and monitor mode. It can disconnect Wi-Fi. Continue?")
+
+    def do_connect():
+        network = selected_net.get("value")
+        if not network:
+            chosen = table.selection()
+            if chosen:
+                network = row_networks.get(chosen[0])
+        if not network:
+            status.config(text="CONNECT  //  FAILED  //  Select a network first.")
+            return
+        security = network.get("security", "")
+        secured = bool(security) and security.lower() not in ("--", "none", "open")
+        password = None
+        if secured:
+            password = simpledialog.askstring(
+                "Connect to Wi-Fi",
+                f"Password for {network.get('ssid')}:\n(leave blank to cancel)",
+                show="*", parent=root)
+            if password is None:
+                status.config(text="CONNECT  //  CANCELLED")
+                return
+            if not password:
+                status.config(text="CONNECT  //  FAILED  //  No password entered.")
+                return
+
+        def on_success():
+            nonlocal config
+            config["history"]["last_connected"] = {
+                "ssid": network.get("ssid"),
+                "bssid": network.get("bssid"),
+                "at": now(),
+            }
+            remember_network(config, network)
+            atomic_save(config)
+            refresh(scan=True)
+
+        run_action("Connect", lambda: connect_network(network, password=password),
+                   on_success=on_success)
+
     action_button("↻  RESCAN", rescan, primary=True).pack(side="right", padx=(8, 0))
     action_button("PROXY COMMAND",
                   lambda: open_proxy_workspace(root, APP_DIR / "proxy_profiles.json", C)).pack(side="right", padx=(8, 0))
@@ -1433,16 +1604,27 @@ def widget():
         discover_fn=discover, wifi_device_fn=wifi_device,
         live_details_fn=live_details, ping_fn=ping_test,
         traceroute_fn=traceroute_test, refresh_dns_fn=refresh_dns,
+        toggle_monitor_fn=toggle_monitor_mode,
         detect_integrations_fn=detect_hashcat_hcxtools,
         ai_configured_fn=ai_is_configured,
         ai_advisor_fn=ask_ai_network_advisor,
         networks_fn=lambda: list(cached_networks),
     )).pack(side="right", padx=(8, 0))
+    action_button("CONNECT", do_connect).pack(side="right", padx=(8, 0))
+    action_button("MONITOR", do_monitor).pack(side="right", padx=(8, 0))
+    action_button("DNS", do_dns).pack(side="right", padx=(8, 0))
+    action_button("TRACE", lambda: run_action("Traceroute", do_trace)).pack(side="right", padx=(8, 0))
+    action_button("PING", lambda: run_action("Ping gateway", do_ping)).pack(side="right", padx=(8, 0))
     action_button("REFRESH", lambda: refresh(scan=False)).pack(side="right")
-    tk.Label(footer, text="AUTHORIZED LOCAL VISIBILITY  •  NO ACTIVE AUDIT",
+    tk.Label(footer, text="AUTHORIZED LOCAL USE  •  ACTIONS ARE EXPLICIT",
              bg=C["bg"], fg=C["muted"], font=("DejaVu Sans Mono", 7)).pack(side="right", padx=12)
 
+    def animate_wifi():
+        draw_wifi_icon(last_dbm[0])
+        root.after(450, animate_wifi)
+
     root.after(150, lambda: refresh(scan=True))
+    root.after(450, animate_wifi)
     root.mainloop()
     return 0
 

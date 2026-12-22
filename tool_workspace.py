@@ -17,7 +17,7 @@ from tkinter import messagebox, simpledialog, ttk
 def open_tool_workspace(parent, config, palette, *, discover_fn, wifi_device_fn,
                         live_details_fn, ping_fn, traceroute_fn, refresh_dns_fn,
                         detect_integrations_fn, ai_configured_fn, ai_advisor_fn,
-                        networks_fn):
+                        networks_fn, toggle_monitor_fn=None):
     """Open the integrated diagnostics panel using the app's real functions."""
     colors = palette or {}
     bg = colors.get("bg", "#07111f")
@@ -130,6 +130,22 @@ def open_tool_workspace(parent, config, palette, *, discover_fn, wifi_device_fn,
     def do_trace():
         return format_result(traceroute_fn())
 
+    def do_monitor():
+        if toggle_monitor_fn is None:
+            show("MONITOR MODE UNAVAILABLE", "Monitor-mode integration is not wired into this workspace.", False)
+            return
+        iface = wifi_device_fn(config)
+        if not iface:
+            show("MONITOR MODE UNAVAILABLE", "No Wi-Fi interface found.", False)
+            return
+        if not messagebox.askyesno(
+            "Confirm monitor mode toggle",
+            f"This will switch {iface} between managed and monitor mode. It can disconnect Wi-Fi. Continue?",
+            parent=window,
+        ):
+            return
+        run_job("MONITOR MODE TOGGLE", lambda: format_result(toggle_monitor_fn(iface)))
+
     def do_dns():
         if not messagebox.askyesno(
             "Confirm DNS cache refresh",
@@ -166,6 +182,7 @@ def open_tool_workspace(parent, config, palette, *, discover_fn, wifi_device_fn,
         ("TOOL INVENTORY", lambda: run_job("TOOL INVENTORY", inventory)),
         ("PING TEST", lambda: run_job("PING TEST", do_ping)),
         ("TRACEROUTE", lambda: run_job("TRACEROUTE", do_trace)),
+        ("MONITOR MODE", do_monitor),
         ("FLUSH DNS", do_dns),
         ("AI ADVISOR", do_ai),
     )

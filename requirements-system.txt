@@ -9,6 +9,7 @@ iproute2
 iputils-ping
 iputils-tracepath
 traceroute
+tcptraceroute
 ethtool
 
 # Network discovery and packet inspection (use only on authorized networks)
@@ -16,3 +17,6 @@ nmap
 tcpdump
 tshark
 wireshark
+hashcat
+hcxtools
+hcxdumptool
