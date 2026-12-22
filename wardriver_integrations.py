@@ -22,8 +22,11 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass, field
+from typing import Any, Optional
 from statistics import mean
 from typing import Any
 
@@ -345,3 +348,135 @@ def ask_ai_network_advisor(question: str, networks: list[dict[str, Any]],
         return "AI provider could not be reached before the timeout."
     except (KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
         return "AI provider response was not in the expected Chat Completions format."
+
+
+# ---------------------------------------------------------------------------
+# Reusable tool-integration framework (ST-WD-RECON-008)
+# ---------------------------------------------------------------------------
+
+# Dashboard status states. A detected binary never automatically becomes OPERATIONAL.
+STATUS_NOT_INSTALLED = "NOT INSTALLED"
+STATUS_INSTALLED = "INSTALLED"
+STATUS_CONFIG_REQUIRED = "CONFIGURATION REQUIRED"
+STATUS_INCOMPLETE = "INTEGRATION INCOMPLETE"
+STATUS_OPERATIONAL = "OPERATIONAL"
+STATUS_FAILED = "EXECUTION FAILED"
+
+
+@dataclass
+class ToolResult:
+    """Structured result from a controlled tool execution."""
+    tool: str
+    command: list
+    exit_code: int
+    stdout: str
+    stderr: str
+    duration: float
+    status: str
+    error: str = ""
+    parsed: dict = field(default_factory=dict)
+
+
+def run_tool(tool: str, args: list, timeout: int = 30, cwd: Optional[str] = None) -> ToolResult:
+    """Execute a tool in a controlled way. Captures stdout/stderr, exit code, duration.
+
+    This is NOT a generic shell. Only the exact args list is executed via
+    subprocess with no shell. Timeout and cancellation are handled.
+    """
+    executable = shutil.which(tool)
+    if not executable:
+        return ToolResult(tool=tool, command=[tool] + list(args), exit_code=-1,
+                          stdout="", stderr="", duration=0.0,
+                          status=STATUS_NOT_INSTALLED, error=f"{tool} not found")
+    cmd = [executable] + list(args)
+    start = time.monotonic()
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                              cwd=cwd, check=False,
+                              env={**os.environ, "LC_ALL": "C"})
+        duration = time.monotonic() - start
+        status = STATUS_OPERATIONAL if proc.returncode == 0 else STATUS_FAILED
+        return ToolResult(tool=tool, command=cmd, exit_code=proc.returncode,
+                          stdout=(proc.stdout or "")[:50000],
+                          stderr=(proc.stderr or "")[:10000],
+                          duration=round(duration, 3), status=status)
+    except subprocess.TimeoutExpired:
+        duration = time.monotonic() - start
+        return ToolResult(tool=tool, command=cmd, exit_code=-1, stdout="", stderr="",
+                          duration=round(duration, 3), status=STATUS_FAILED,
+                          error=f"Timed out after {timeout}s")
+    except OSError as e:
+        duration = time.monotonic() - start
+        return ToolResult(tool=tool, command=cmd, exit_code=-1, stdout="", stderr="",
+                          duration=round(duration, 3), status=STATUS_FAILED, error=str(e)[:200])
+
+
+# --- Tool-specific integrations ---
+
+def tcptraceroute_run(target: str = "1.1.1.1", port: int = 443, max_hops: int = 10) -> ToolResult:
+    """Run tcptraceroute against a target. Controlled, bounded hops, short waits."""
+    return run_tool("tcptraceroute", ["-m", str(max_hops), "-q", "1", "-w", "1", target, str(port)], timeout=20)
+
+
+def nmap_scan(target: str = "127.0.0.1", ports: str = "80,443", scan_type: str = "-sT") -> ToolResult:
+    """Run a bounded Nmap scan. Only TCP connect scan by default, limited ports."""
+    args = [scan_type, "-p", ports, "--max-retries", "1", target]
+    return run_tool("nmap", args, timeout=60)
+
+
+def hashcat_benchmark() -> ToolResult:
+    """Run hashcat benchmark mode (no real data). Verifies hashcat works."""
+    return run_tool("hashcat", ["-b", "--machine-readable"], timeout=60)
+
+
+def hcxtools_pcapng_info(path: str) -> ToolResult:
+    """Run hcxpcapngtool to inspect a capture file (read-only metadata summary)."""
+    return run_tool("hcxpcapngtool", [path], timeout=30)
+
+
+def tshark_stats(path: str) -> ToolResult:
+    """Run tshark to get packet/protocol statistics from a capture file."""
+    return run_tool("tshark", ["-r", path, "-q", "-z", "io,phs"], timeout=30)
+
+
+def tshark_endpoints(path: str) -> ToolResult:
+    """Run tshark to get endpoint summaries."""
+    return run_tool("tshark", ["-r", path, "-q", "-z", "conv,tcp"], timeout=30)
+
+
+def tool_status_report() -> dict:
+    """Build a status report for all integrated tools.
+
+    Status is determined by: installed? version detectable? integration code present?
+    A detected binary is INSTALLED, not OPERATIONAL, until a successful test run.
+    """
+    tools = {
+        "tcptraceroute": {"executable": "tcptraceroute", "integration": "tcptraceroute_run"},
+        "nmap": {"executable": "nmap", "integration": "nmap_scan"},
+        "hashcat": {"executable": "hashcat", "integration": "hashcat_benchmark"},
+        "hcxpcapngtool": {"executable": "hcxpcapngtool", "integration": "hcxtools_pcapng_info"},
+        "tshark": {"executable": "tshark", "integration": "tshark_stats"},
+        "wireshark": {"executable": "wireshark", "integration": None},
+    }
+    report = {}
+    for name, info in tools.items():
+        exe = shutil.which(info["executable"])
+        if not exe:
+            report[name] = {"status": STATUS_NOT_INSTALLED, "path": "", "version": ""}
+        else:
+            # Try version detection
+            ver = ""
+            try:
+                r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=3, check=False)
+                lines = (r.stdout or r.stderr or "").strip().splitlines()
+                ver = lines[0][:80] if lines else "unknown"
+            except Exception:
+                ver = "unknown"
+            has_integration = info["integration"] is not None
+            if has_integration:
+                report[name] = {"status": STATUS_INSTALLED, "path": exe, "version": ver,
+                                "integration": info["integration"]}
+            else:
+                report[name] = {"status": STATUS_CONFIG_REQUIRED, "path": exe, "version": ver,
+                                "integration": None}
+    return report

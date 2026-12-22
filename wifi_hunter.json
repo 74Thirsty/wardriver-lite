@@ -48,7 +48,7 @@
         "burpsuite": "/bin/burpsuite"
       }
     },
-    "discovered_at": "2026-12-22T18:39:38+00:00"
+    "discovered_at": "2026-12-22T18:44:52+00:00"
   },
   "known_networks": {
     "C6:DE:85:04:DF:7F": {
@@ -58,9 +58,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 64,
+      "signal_percent": 84,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:27:A9:C4:E0:C7": {
@@ -70,9 +70,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 75,
+      "signal_percent": 65,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:27:A9:C4:E0:C5": {
@@ -82,9 +82,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 74,
+      "signal_percent": 65,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:27:A9:C4:E0:C3": {
@@ -94,9 +94,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "270 Mbit/s",
-      "signal_percent": 74,
+      "signal_percent": 65,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:27:A9:C4:E0:C6": {
@@ -106,9 +106,9 @@
       "channel": "100",
       "frequency": "5500 MHz",
       "rate": "270 Mbit/s",
-      "signal_percent": 70,
+      "signal_percent": 72,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:27:A9:CA:57:47": {
@@ -166,9 +166,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "65 Mbit/s",
-      "signal_percent": 35,
+      "signal_percent": 49,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:4B": {
@@ -178,9 +178,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 47,
+      "signal_percent": 45,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:43": {
@@ -214,9 +214,9 @@
       "channel": "11",
       "frequency": "2462 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 47,
+      "signal_percent": 44,
       "security": "WPA2 WPA3",
-      "last_seen_at": "2026-12-22T17:52:01+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:45": {
@@ -238,9 +238,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "270 Mbit/s",
-      "signal_percent": 45,
+      "signal_percent": 34,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T17:52:01+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "C8:C6:FE:83:D3:03": {
@@ -262,9 +262,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "405 Mbit/s",
-      "signal_percent": 62,
+      "signal_percent": 64,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "C8:E3:06:5C:A3:E7": {
@@ -298,9 +298,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 44,
+      "signal_percent": 49,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "9C:A5:70:18:80:65": {
@@ -322,9 +322,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 42,
+      "signal_percent": 30,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "E4:8E:10:B9:FE:5F": {
@@ -334,9 +334,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "260 Mbit/s",
-      "signal_percent": 40,
+      "signal_percent": 44,
       "security": "WPA2 WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "C8:E3:06:5C:A3:E3": {
@@ -382,9 +382,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "270 Mbit/s",
-      "signal_percent": 42,
+      "signal_percent": 47,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "9C:A5:70:18:80:67": {
@@ -394,9 +394,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 34,
+      "signal_percent": 37,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "F8:9B:6E:9D:64:C9": {
@@ -408,7 +408,7 @@
       "rate": "130 Mbit/s",
       "signal_percent": 32,
       "security": "WPA2 WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "86:C0:F6:0B:6F:D7": {
@@ -418,9 +418,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "117 Mbit/s",
-      "signal_percent": 29,
+      "signal_percent": 30,
       "security": "WPA2 WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:44": {
@@ -432,7 +432,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "82:AB:4D:44:8E:CE": {
@@ -456,7 +456,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:48": {
@@ -468,7 +468,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "7C:5E:98:B7:72:08": {
@@ -480,7 +480,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "7C:5E:98:B7:72:06": {
@@ -492,7 +492,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "E2:1C:FC:C4:64:F0": {
@@ -504,7 +504,7 @@
       "rate": "405 Mbit/s",
       "signal_percent": 35,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "F8:9B:6E:9E:A8:59": {
@@ -540,7 +540,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:4C": {
@@ -552,7 +552,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:61:3F:48:4B:46": {
@@ -564,7 +564,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:27:A9:CA:57:44": {
@@ -576,7 +576,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "7C:5E:98:B7:72:04": {
@@ -588,7 +588,7 @@
       "rate": "270 Mbit/s",
       "signal_percent": 35,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "7C:5E:98:B7:72:07": {
@@ -598,9 +598,9 @@
       "channel": "6",
       "frequency": "2437 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 44,
+      "signal_percent": 47,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "50:02:38:74:B7:B9": {
@@ -610,9 +610,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 40,
+      "signal_percent": 39,
       "security": "WPA2 WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "10:62:D0:15:9C:9A": {
@@ -634,9 +634,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 42,
+      "signal_percent": 40,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "FA:22:29:45:05:69": {
@@ -672,7 +672,7 @@
       "rate": "65 Mbit/s",
       "signal_percent": 29,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T17:52:01+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T17:52:01+00:00"
     },
     "C0:56:27:6C:A1:80": {
@@ -766,9 +766,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "270 Mbit/s",
-      "signal_percent": 34,
+      "signal_percent": 35,
       "security": "WPA3",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T18:35:27+00:00"
     },
     "7C:49:CF:74:D7:85": {
@@ -778,9 +778,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 34,
+      "signal_percent": 35,
       "security": "WPA2",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T18:35:27+00:00"
     },
     "7C:49:CF:74:D7:87": {
@@ -790,9 +790,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "130 Mbit/s",
-      "signal_percent": 35,
+      "signal_percent": 34,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T18:35:27+00:00"
     },
     "7A:04:4F:28:6D:CF": {
@@ -850,9 +850,9 @@
       "channel": "1",
       "frequency": "2412 MHz",
       "rate": "135 Mbit/s",
-      "signal_percent": 34,
+      "signal_percent": 29,
       "security": "Open",
-      "last_seen_at": "2026-12-22T18:39:41+00:00",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
       "first_seen_at": "2026-12-22T18:39:41+00:00"
     },
     "06:80:AE:30:B5:A5": {
@@ -890,10 +890,34 @@
       "security": "WPA2",
       "last_seen_at": "2026-12-22T18:39:41+00:00",
       "first_seen_at": "2026-12-22T18:39:41+00:00"
+    },
+    "7E:8A:3C:6D:B7:06": {
+      "in_use": false,
+      "ssid": "<Hidden network>",
+      "bssid": "7E:8A:3C:6D:B7:06",
+      "channel": "6",
+      "frequency": "2437 MHz",
+      "rate": "130 Mbit/s",
+      "signal_percent": 35,
+      "security": "WPA2",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
+      "first_seen_at": "2026-12-22T18:44:55+00:00"
+    },
+    "84:EB:3F:07:3F:57": {
+      "in_use": false,
+      "ssid": "tl073f56",
+      "bssid": "84:EB:3F:07:3F:57",
+      "channel": "11",
+      "frequency": "2462 MHz",
+      "rate": "130 Mbit/s",
+      "signal_percent": 29,
+      "security": "WPA2",
+      "last_seen_at": "2026-12-22T18:44:55+00:00",
+      "first_seen_at": "2026-12-22T18:44:55+00:00"
     }
   },
   "history": {
-    "last_scan_at": "2026-12-22T18:39:41+00:00",
+    "last_scan_at": "2026-12-22T18:44:55+00:00",
     "last_connected": null
   }
 }

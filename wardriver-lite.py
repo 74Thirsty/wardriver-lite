@@ -50,10 +50,22 @@ from wardriver_integrations import (
     ask_ai_network_advisor,
     detect_hashcat_hcxtools,
     tool_inventory_report,
+    tool_status_report,
     inspect_pcapng,
     validate_license_key,
     license_status,
     hashcat_command_templates,
+    tcptraceroute_run,
+    nmap_scan,
+    hashcat_benchmark,
+    hcxtools_pcapng_info,
+    tshark_stats,
+    STATUS_NOT_INSTALLED,
+    STATUS_INSTALLED,
+    STATUS_CONFIG_REQUIRED,
+    STATUS_INCOMPLETE,
+    STATUS_OPERATIONAL,
+    STATUS_FAILED,
 )
 from proxy_workspace import open_proxy_workspace
 from tool_workspace import open_tool_workspace
@@ -939,19 +951,18 @@ def tui(stdscr):
                 safe_add(stdscr, row, 3, f"Signal: {live.get('signal_dbm')} dBm   TX: {live.get('tx_bitrate') or '—'}"); row += 1
                 safe_add(stdscr, row, 3, f"Dashboard unlocked via freewifi"); row += 1
             elif dashboard_screen == 1:
-                safe_add(stdscr, row, 3, "Tool Inventory (detected, not auto-run)", curses.A_BOLD); row += 1
-                inv = tool_inventory_report()
-                if not inv:
-                    safe_add(stdscr, row, 5, "No tools discovered."); row += 1
-                for name, info in inv.items():
-                    status = info.get("availability", "missing")
-                    ver = (info.get("version") or "")[:40]
-                    path = (info.get("path") or "")
-                    mark = "OK" if status == "available" else "--"
-                    line = f"{mark} {name:<16} {status:<10} {ver or path}"
-                    safe_add(stdscr, row, 5, line[:w - 8], curses.color_pair(1) if status == "available" else curses.A_DIM)
+                safe_add(stdscr, row, 3, "Tool Integration Status", curses.A_BOLD); row += 1
+                report = tool_status_report()
+                for name, info in report.items():
+                    st = info.get("status", STATUS_NOT_INSTALLED)
+                    ver = (info.get("version") or "")[:32]
+                    mark = "OK" if st == STATUS_OPERATIONAL else ("--" if st == STATUS_NOT_INSTALLED else "..")
+                    line = f"{mark} {name:<16} {st:<26} {ver}"
+                    color = curses.color_pair(1) if st == STATUS_OPERATIONAL else (curses.A_DIM if st == STATUS_NOT_INSTALLED else 0)
+                    safe_add(stdscr, row, 5, line[:w - 8], color)
                     row += 1
                     if row >= h - 4: break
+                safe_add(stdscr, row + 1, 3, "Statuses: NOT INSTALLED / INSTALLED / CONFIG REQUIRED / INCOMPLETE / OPERATIONAL / FAILED", curses.A_DIM)
             elif dashboard_screen == 2:
                 safe_add(stdscr, row, 3, "Wireless Adapter", curses.A_BOLD); row += 1
                 safe_add(stdscr, row, 3, f"Interface: {iface or 'None'}"); row += 1

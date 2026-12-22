@@ -60,3 +60,44 @@ def test_hashcat_templates():
     for t in tpls:
         assert "cmd" in t
         assert "hashcat" in t["cmd"][0]
+
+
+def test_run_tool_nmap():
+    r = wi.run_tool("nmap", ["-sT", "-p", "80", "--max-retries", "1", "127.0.0.1"], timeout=30)
+    assert r.tool == "nmap"
+    assert r.exit_code == 0
+    assert "Nmap" in r.stdout
+    assert r.status == wi.STATUS_OPERATIONAL
+
+
+def test_run_tool_missing():
+    r = wi.run_tool("nonexistent_tool_xyz", ["--version"], timeout=5)
+    assert r.status == wi.STATUS_NOT_INSTALLED
+    assert r.exit_code == -1
+
+
+def test_tool_status_report():
+    report = wi.tool_status_report()
+    assert "nmap" in report
+    assert "hashcat" in report
+    assert report["nmap"]["status"] in (wi.STATUS_INSTALLED, wi.STATUS_OPERATIONAL)
+
+
+def test_hcxtools_pcapng():
+    import glob, os
+    caps = glob.glob(os.path.expanduser("~/**/*.pcapng"), recursive=True)
+    if not caps:
+        return
+    r = wi.hcxtools_pcapng_info(caps[0])
+    assert r.exit_code == 0
+    assert "summary capture file" in (r.stdout + r.stderr).lower() or "reading from" in (r.stdout + r.stderr).lower()
+
+
+def test_tshark_stats():
+    import glob, os
+    caps = glob.glob(os.path.expanduser("~/**/*.pcapng"), recursive=True)
+    if not caps:
+        return
+    r = wi.tshark_stats(caps[0])
+    assert r.exit_code == 0
+    assert "Protocol" in r.stdout or "frames" in r.stdout
