@@ -491,7 +491,7 @@ import json as _json
 import shutil as _shutil
 from pathlib import Path as _Path
 
-EVIDENCE_DIR = _Path("evidence")
+EVIDENCE_DIR = _Path.home() / ".local" / "share" / "wardriver" / "evidence"
 EVIDENCE_INDEX = EVIDENCE_DIR / "index.json"
 
 
@@ -1011,3 +1011,104 @@ def license_activate(product_key: str) -> dict:
         return {"ok": False, "status": "offline", "error": f"Server unreachable: {e}", "offline": True}
     except Exception as e:
         return {"ok": False, "status": "error", "error": str(e)[:200]}
+
+
+# ---------------------------------------------------------------------------
+# Nmap History, Comparison & Report Export (ST-WD-RECON-011)
+# ---------------------------------------------------------------------------
+
+NMAP_HISTORY_DIR = _Path.home() / ".local" / "share" / "wardriver" / "nmap_history"
+NMAP_HISTORY_INDEX = NMAP_HISTORY_DIR / "index.json"
+
+
+def _ensure_nmap_history():
+    NMAP_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def nmap_history_save(target: str, profile: str, result: ToolResult, parsed: dict) -> dict:
+    """Persist an Nmap assessment with timestamp and session ID."""
+    import datetime as _dt, uuid as _uuid
+    _ensure_nmap_history()
+    aid = str(_uuid.uuid4())[:12]
+    record = {
+        "assessment_id": aid,
+        "target": target,
+        "profile": profile,
+        "timestamp": _dt.datetime.now().isoformat(),
+        "exit_code": result.exit_code,
+        "status": result.status,
+        "duration": result.duration,
+        "command": result.command,
+        "hosts": parsed.get("hosts", []),
+        "scan_info": parsed.get("scan_info", {}),
+        "open_ports_summary": {h["address"]: h["open_ports"] for h in parsed.get("hosts", [])},
+    }
+    records = []
+    if NMAP_HISTORY_INDEX.is_file():
+        try:
+            records = _json.loads(NMAP_HISTORY_INDEX.read_text())
+        except Exception:
+            records = []
+    records.append(record)
+    NMAP_HISTORY_INDEX.write_text(_json.dumps(records, indent=2))
+    return record
+
+
+def nmap_history_list(target: str = None) -> list:
+    """List past Nmap assessments, optionally filtered by target."""
+    _ensure_nmap_history()
+    if not NMAP_HISTORY_INDEX.is_file():
+        return []
+    try:
+        records = _json.loads(NMAP_HISTORY_INDEX.read_text())
+    except Exception:
+        return []
+    if target:
+        records = [r for r in records if r.get("target") == target]
+    return records
+
+
+def nmap_compare(older: dict, newer: dict) -> dict:
+    """Compare two Nmap assessments and identify changes."""
+    old_hosts = {h["address"]: set(h.get("open_ports", [])) for h in older.get("hosts", [])}
+    new_hosts = {h["address"]: set(h.get("open_ports", [])) for h in newer.get("hosts", [])}
+    added_hosts = [h for h in new_hosts if h not in old_hosts]
+    removed_hosts = [h for h in old_hosts if h not in new_hosts]
+    changed = {}
+    for h in set(old_hosts) & set(new_hosts):
+        added_ports = new_hosts[h] - old_hosts[h]
+        removed_ports = old_hosts[h] - new_hosts[h]
+        if added_ports or removed_ports:
+            changed[h] = {"added_ports": sorted(added_ports), "removed_ports": sorted(removed_ports)}
+    return {
+        "older_timestamp": older.get("timestamp"),
+        "newer_timestamp": newer.get("timestamp"),
+        "added_hosts": added_hosts,
+        "removed_hosts": removed_hosts,
+        "changed_hosts": changed,
+        "summary": f"{len(added_hosts)} new hosts, {len(removed_hosts)} removed, {len(changed)} changed",
+    }
+
+
+def nmap_export_report(assessment: dict) -> str:
+    """Generate a text report from an Nmap assessment record."""
+    lines = []
+    lines.append("=" * 60)
+    lines.append("NMAP ASSESSMENT REPORT")
+    lines.append("=" * 60)
+    lines.append(f"Assessment ID: {assessment.get('assessment_id', 'N/A')}")
+    lines.append(f"Target: {assessment.get('target', 'N/A')}")
+    lines.append(f"Profile: {assessment.get('profile', 'N/A')}")
+    lines.append(f"Timestamp: {assessment.get('timestamp', 'N/A')}")
+    lines.append(f"Status: {assessment.get('status', 'N/A')}")
+    lines.append(f"Exit code: {assessment.get('exit_code', 'N/A')}")
+    lines.append(f"Duration: {assessment.get('duration', 'N/A')}s")
+    lines.append("")
+    for host in assessment.get("hosts", []):
+        lines.append(f"Host: {host.get('address')} ({host.get('hostname', '')}) - {host.get('status', '')}")
+        for p in host.get("ports", []):
+            if p.get("state") == "open":
+                lines.append(f"  {p['port']}/{p['protocol']}  {p.get('service','')} {p.get('product','')} {p.get('version','')}")
+        lines.append("")
+    lines.append("=" * 60)
+    return "\n".join(lines)

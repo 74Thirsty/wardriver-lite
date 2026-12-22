@@ -1,18 +1,19 @@
+# Evidence captures (sensitive wireless auth material)
+evidence/
+burp_projects/
+nmap_history/
+.venv/
+*.pcap
+*.pcapng
+*.cap
+*.hccapx
+
 # Python
 __pycache__/
 *.pyc
-*.pyo
+.pytest_cache/
 
-# Virtual environment (local, not source)
-.venv/
-
-# Freebuff local project state
-.freebuff/
-
-# OS / editor
-.DS_Store
-Thumbs.db
-*.swp
-
-# Build artifacts
-wardriver_lite.egg-info/
+# Build
+dist/
+build/
+*.egg-info/

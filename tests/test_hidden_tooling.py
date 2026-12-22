@@ -186,3 +186,24 @@ def test_license_activate_offline():
     # invalid format
     res2 = wi.license_activate("bad")
     assert res2["ok"] is False
+
+
+def test_nmap_history_and_compare():
+    import tempfile, os
+    # fake assessment records for comparison
+    old = {"timestamp": "t1", "hosts": [{"address": "127.0.0.1", "open_ports": ["80"]}]}
+    new = {"timestamp": "t2", "hosts": [{"address": "127.0.0.1", "open_ports": ["80", "443"]}]}
+    diff = wi.nmap_compare(old, new)
+    assert "443" in diff["changed_hosts"]["127.0.0.1"]["added_ports"]
+    assert diff["summary"]
+
+
+def test_nmap_export_report():
+    assessment = {"assessment_id": "abc123", "target": "127.0.0.1", "profile": "quick_ports",
+                  "timestamp": "now", "status": "OPERATIONAL", "exit_code": 0, "duration": 1.0,
+                  "hosts": [{"address": "127.0.0.1", "hostname": "localhost", "status": "up",
+                             "ports": [{"port": "80", "protocol": "tcp", "state": "open", "service": "http", "product": "", "version": ""}]}]}
+    report = wi.nmap_export_report(assessment)
+    assert "NMAP ASSESSMENT REPORT" in report
+    assert "127.0.0.1" in report
+    assert "80/tcp" in report
