@@ -363,6 +363,44 @@ def toggle_monitor_mode(iface):
     return True, f"{iface} set to {target} mode."
 
 
+def default_gateway():
+    """Return the active system default gateway, preferring IPv4."""
+    if not shutil.which("ip"):
+        return None
+    for family_args in (["-4"], ["-6"]):
+        out, _, rc = run(["ip", *family_args, "route", "show", "default"], timeout=5)
+        if rc != 0:
+            continue
+        for line in out.splitlines():
+            fields = line.split()
+            if fields and fields[0] == "default" and "via" in fields:
+                try:
+                    return fields[fields.index("via") + 1]
+                except (ValueError, IndexError):
+                    continue
+    return None
+
+
+def network_target(network=None):
+    """Return (ip, label) for the selected network without a hard-coded public address."""
+    if network:
+        ssid = (network.get("ssid") or network.get("bssid") or "selected network").strip()
+        if network.get("in_use"):
+            gw = default_gateway()
+            return (gw, ssid) if gw else (None, ssid)
+        if shutil.which("nmcli") and ssid and ssid != "<Hidden network>":
+            for field in ("IP4.GATEWAY", "IP6.GATEWAY"):
+                out, _, rc = run(["nmcli", "-g", field, "connection", "show", ssid], timeout=5)
+                if rc == 0:
+                    for line in out.splitlines():
+                        value = line.strip().strip("|")
+                        if value and value not in ("--", "none"):
+                            return value, ssid
+        return None, ssid
+    gw = default_gateway()
+    return (gw, "active network") if gw else (None, "active network")
+
+
 def refresh_dns():
     """Flush the local DNS cache."""
     tried = []
@@ -385,36 +423,46 @@ def refresh_dns():
     return False, msg[:200]
 
 
-def ping_test():
-    """Ping a well-known address and return a short summary."""
+def ping_test(network=None):
+    """Ping the gateway/IP for the selected network."""
     if not shutil.which("ping"):
         return False, "ping is not installed."
-    out, err, rc = run(["ping", "-c", "4", "-W", "2", "1.1.1.1"], timeout=20)
+    target, label = network_target(network)
+    if not target:
+        if network:
+            return False, f"No IP/gateway found for '{label}'. Connect to it first or select the connected network."
+        return False, "No default gateway found; cannot test the local network."
+    out, err, rc = run(["ping", "-c", "4", "-W", "2", target], timeout=20)
     text = (out or err or "").strip()
     for line in text.splitlines():
         if "packets transmitted" in line or "received" in line:
-            return rc == 0, line.strip()
-    return rc == 0, (text.splitlines()[-1] if text else "No result.")[:120]
+            return rc == 0, f"{label} ({target}): {line.strip()}"
+    return rc == 0, f"{label} ({target}): {(text.splitlines()[-1] if text else 'No result.')[:120]}"
 
 
-def traceroute_test():
-    """Run a short traceroute and return a short summary."""
+def traceroute_test(network=None):
+    """Trace the local route to the gateway/IP for the selected network."""
+    target, label = network_target(network)
+    if not target:
+        if network:
+            return False, f"No IP/gateway found for '{label}'. Connect to it first or select the connected network."
+        return False, "No default gateway found; cannot trace the local network route."
     if shutil.which("tcptraceroute"):
-        cmd = ["tcptraceroute", "-m", "10", "1.1.1.1", "443"]
+        cmd = ["tcptraceroute", "-m", "10", "-q", "1", "-w", "1", target, "443"]
     elif shutil.which("traceroute"):
-        cmd = ["traceroute", "-m", "10", "-w", "2", "1.1.1.1"]
+        cmd = ["traceroute", "-n", "-m", "10", "-w", "2", target]
     elif shutil.which("tracepath"):
-        cmd = ["tracepath", "-m", "10", "1.1.1.1"]
+        cmd = ["tracepath", "-n", "-m", "10", target]
     else:
         return False, "tcptraceroute/traceroute is not installed."
     out, err, rc = run(cmd, timeout=40)
     text = (out or err or "").strip()
     lines = text.splitlines()
     if not lines:
-        return False, "No result."
-    hops = len(lines) - 1
+        return False, f"No traceroute result for {label} ({target})."
+    hops = max(0, len(lines) - 1)
     last = lines[-1].strip()[:80]
-    return rc == 0, f"{hops} hops; last: {last}"
+    return rc == 0, f"Route to {label} ({target}): {hops} hops; last: {last}"
 
 
 def rename_interface(iface, new_name):
@@ -1043,8 +1091,11 @@ def tui(stdscr):
                 safe_add(stdscr, row, 3, f"License status: {st['status']}"); row += 1
                 if st["key"]:
                     safe_add(stdscr, row, 3, f"Key: {st['key'][:4]}-****-****-****"); row += 1
+                safe_add(stdscr, row, 3, f"State: {st.get('activation_label', 'N/A')}"); row += 1
                 if st["activated"]:
                     safe_add(stdscr, row, 3, f"Activated: {st['activated_at']}"); row += 1
+                elif st.get("activation_state") == "pending_validation":
+                    safe_add(stdscr, row, 3, "Awaiting authentication via licensing server."); row += 1
                 safe_add(stdscr, row, 3, "Press K to enter a product key.", curses.A_DIM); row += 1
             safe_add(stdscr, h - 2, 2, f"Screen {dashboard_screen + 1}/{len(screens)}  •  Left/Right navigate  •  X exit", curses.A_DIM)
             stdscr.refresh()
@@ -1192,18 +1243,28 @@ def tui(stdscr):
                 except Exception:
                     entered = ""
                 curses.noecho()
-                ok, msg = validate_license_key(entered)
+                ok, msg, status = validate_license_key(entered)
                 if ok:
+                    # Format is valid but requires authentication - pending_validation
                     config.setdefault("license", {})
                     config["license"]["key"] = entered.upper()
                     config["license"]["status"] = msg
-                    config["license"]["activated"] = True
-                    config["license"]["activated_at"] = now()
+                    config["license"]["activated"] = False  # Not yet activated
+                    config["license"]["activation_state"] = "pending_validation"
+                    # activation_at will be set only after successful verification
+                    atomic_save(config)
+                    message = "License: " + msg + " (pending authentication)"
+                    log_event("License key entered (pending validation).")
+                else:
+                    # Invalid format - mark as invalid
+                    config.setdefault("license", {})
+                    config["license"]["key"] = entered.upper() if entered else ""
+                    config["license"]["status"] = msg
+                    config["license"]["activated"] = False
+                    config["license"]["activation_state"] = "invalid"
                     atomic_save(config)
                     message = "License: " + msg
-                    log_event("License key entered.")
-                else:
-                    message = "License: " + msg
+                    log_event("License key rejected (invalid format).")
                 stdscr.timeout(1000)
                 continue
             continue
@@ -1289,10 +1350,12 @@ def tui(stdscr):
             ok, result = refresh_dns()
             message = ("DNS: " if ok else "DNS failed: ") + result
         elif key in (ord("p"), ord("P")):
-            ok, result = ping_test()
+            net = networks[selected] if networks and 0 <= selected < len(networks) else None
+            ok, result = ping_test(net)
             message = ("Ping OK: " if ok else "Ping failed: ") + result
         elif key in (ord("t"), ord("T")):
-            ok, result = traceroute_test()
+            net = networks[selected] if networks and 0 <= selected < len(networks) else None
+            ok, result = traceroute_test(net)
             message = ("Traceroute: " if ok else "Traceroute failed: ") + result
         elif key in (ord("n"), ord("N")):
             iface = wifi_device(config)
@@ -1377,8 +1440,8 @@ def tui(stdscr):
                 "+ / -         Raise or lower TX power (if supported)",
                 "M             Toggle monitor mode",
                 "D             Flush DNS cache",
-                "P             Ping 1.1.1.1",
-                "T             Traceroute to 1.1.1.1",
+                "P             Ping selected network gateway/IP",
+                "T             Traceroute to selected network gateway/IP",
                 "N             Rename Wi-Fi interface",
                 "O             Restart NetworkManager",
                 "W             Restart wpa_supplicant",
@@ -1812,10 +1875,10 @@ def widget():
         threading.Thread(target=worker, daemon=True).start()
 
     def do_ping():
-        return ping_test()
+        return ping_test(selected_net.get("value"))
 
     def do_trace():
-        return traceroute_test()
+        return traceroute_test(selected_net.get("value"))
 
     def do_dns():
         run_action("DNS refresh", refresh_dns,

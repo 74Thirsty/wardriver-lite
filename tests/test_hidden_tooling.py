@@ -37,12 +37,15 @@ def test_inspect_pcapng_real():
 
 
 def test_validate_license_key():
-    ok, msg = wi.validate_license_key("ABCD-1234-EFGH-5678")
+    ok, msg, status = wi.validate_license_key("ABCD-1234-EFGH-5678")
     assert ok is True
-    ok2, _ = wi.validate_license_key("short")
+    assert status == "pending_validation"
+    ok2, msg2, status2 = wi.validate_license_key("short")
     assert ok2 is False
-    ok3, _ = wi.validate_license_key("")
+    assert status2 == "invalid"
+    ok3, msg3, status3 = wi.validate_license_key("")
     assert ok3 is False
+    assert status3 == "invalid"
 
 
 def test_license_status_default():

@@ -150,25 +150,69 @@ def inspect_pcapng(path):
 
 
 def validate_license_key(key):
-    """Validate a product key format. Returns (ok, message). No network call."""
+    """Validate a product key format against authorized specification.
+    
+    Returns (ok, message, status) where status is one of:
+    - 'invalid': key format does not match authorized specification
+    - 'pending_validation': format is valid but not yet authenticated
+    - 'activated': key has been verified against licensing authority
+    
+    Format validation alone does NOT constitute activation or authentication.
+    """
     key = (key or "").strip().upper()
     if not key:
-        return False, "No key entered."
-    if _re.fullmatch(r"[A-Z0-9]{4}(-[A-Z0-9]{4}){3}", key):
-        return True, "Key format accepted. Activation pending (offline validation)."
-    if len(key) >= 8:
-        return True, "Key accepted (free-form). Activation pending."
-    return False, "Key too short. Use XXXX-XXXX-XXXX-XXXX or any 8+ char key."
+        return False, "No key entered.", "invalid"
+    
+    # Authorized format: XXXX-XXXX-XXXX-XXXX (4 groups of 4 alphanumeric separated by hyphens)
+    authorized_pattern = r"^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$"
+    
+    if _re.fullmatch(authorized_pattern, key):
+        return True, "Key format accepted. Awaiting authentication.", "pending_validation"
+    
+    # Reject arbitrary free-form keys (8+ chars without proper format)
+    return False, "Key format not authorized. Use XXXX-XXXX-XXXX-XXXX format.", "invalid"
 
 
 def license_status(config):
-    """Return license state from config."""
+    """Return license state from config.
+    
+    Returns licensing state including activation_state for proper state tracking.
+    States: not_activated, pending_validation, activated, invalid, expired, revoked, verification_unavailable
+    """
     lic = (config or {}).get("license", {}) or {}
+    activated = bool(lic.get("activated", False))
+    activation_state = lic.get("activation_state", "not_activated")
+    
+    # Determine display status based on state machine
+    if activation_state == "activated":
+        display_status = "activated"
+        activation_label = "Active"
+    elif activation_state == "pending_validation":
+        display_status = "pending validation"
+        activation_label = "Pending Auth"
+    elif activation_state == "invalid":
+        display_status = "invalid key"
+        activation_label = "Invalid"
+    elif activation_state == "expired":
+        display_status = "expired"
+        activation_label = "Expired"
+    elif activation_state == "revoked":
+        display_status = "revoked"
+        activation_label = "Revoked"
+    elif activation_state == "verification_unavailable":
+        display_status = "verification unavailable"
+        activation_label = "Unavailable"
+    else:
+        display_status = "not activated"
+        activation_label = "Not Activated"
+    
     return {
         "key": lic.get("key", ""),
-        "activated": bool(lic.get("activated", False)),
+        "activated": activated,
         "activated_at": lic.get("activated_at"),
-        "status": lic.get("status", "not activated"),
+        "status": display_status,
+        "activation_state": activation_state,
+        "activation_label": activation_label,
     }
 
 
@@ -413,8 +457,35 @@ def run_tool(tool: str, args: list, timeout: int = 30, cwd: Optional[str] = None
 
 # --- Tool-specific integrations ---
 
-def tcptraceroute_run(target: str = "1.1.1.1", port: int = 443, max_hops: int = 10) -> ToolResult:
-    """Run tcptraceroute against a target. Controlled, bounded hops, short waits."""
+def _default_gateway() -> str:
+    """Return the active default gateway, preferring IPv4, or an empty string."""
+    if not shutil.which("ip"):
+        return ""
+    for family in ("-4", "-6"):
+        out, _, rc = _run_quiet(["ip", family, "route", "show", "default"])
+        if rc != 0:
+            continue
+        for line in out.splitlines():
+            fields = line.split()
+            if fields and fields[0] == "default" and "via" in fields:
+                try:
+                    return fields[fields.index("via") + 1]
+                except (ValueError, IndexError):
+                    continue
+    return ""
+
+
+def tcptraceroute_run(target: Optional[str] = None, port: int = 443, max_hops: int = 10) -> ToolResult:
+    """Run tcptraceroute against a target. Controlled, bounded hops, short waits.
+
+    Defaults to the active network's gateway, never a hard-coded public address.
+    """
+    if not target:
+        target = _default_gateway()
+    if not target:
+        return ToolResult(tool="tcptraceroute", command=[], stdout="",
+                          stderr="No default gateway found.", exit_code=-1,
+                          duration=0.0, status=STATUS_NOT_INSTALLED)
     return run_tool("tcptraceroute", ["-m", str(max_hops), "-q", "1", "-w", "1", target, str(port)], timeout=20)
 
 
@@ -985,8 +1056,10 @@ def license_activate(product_key: str) -> dict:
     if not product_key:
         return {"ok": False, "error": "No product key provided", "status": "not_activated"}
     # Validate format first
-    ok, msg = validate_license_key(product_key)
+    ok, msg, status = validate_license_key(product_key)
     if not ok:
+        return {"ok": False, "error": msg, "status": status}
+    if status == "invalid_format":
         return {"ok": False, "error": msg, "status": "invalid_format"}
     if not LICENSE_SERVER_URL:
         return {"ok": False, "error": "No license server configured (set WARDRIVER_LICENSE_URL)",

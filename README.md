@@ -127,8 +127,8 @@ application's existing local diagnostic functions and reports their results:
 | Tool / capability | Actual integration |
 |---|---|
 | NetworkManager / Wi-Fi adapter details | Operational local discovery and live adapter diagnostics |
-| Ping | Operational bounded ping to the active network's default router/gateway (IPv4 preferred, IPv6 fallback) |
-| Traceroute / tracepath | Operational bounded route diagnostic |
+| Ping | Operational bounded ping to the selected network's gateway/IP (IPv4 preferred, IPv6 fallback); never a hard-coded public address |
+| Traceroute / tracepath | Operational bounded route diagnostic to the selected network's gateway/IP |
 | DNS cache refresh | Operational local action; asks for confirmation first |
 | Hashcat / HCXTools | Read-only executable/version inventory only |
 | Other listed wireless/security utilities | Presence inventory only; never launched by Wardriver |

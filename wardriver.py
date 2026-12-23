@@ -383,40 +383,68 @@ def default_gateway():
     return None
 
 
-def ping_test():
-    """Ping the router gateway on the currently active network."""
+def network_target(network=None):
+    """Return (ip, label) for the selected network.
+
+    Uses the gateway/IP that corresponds to the selected SSID. Never uses a
+    hard-coded public address. Returns (None, label) when no target is known.
+    """
+    if network:
+        ssid = (network.get("ssid") or network.get("bssid") or "selected network").strip()
+        if network.get("in_use"):
+            gw = default_gateway()
+            return (gw, ssid) if gw else (None, ssid)
+        if shutil.which("nmcli") and ssid and ssid != "<Hidden network>":
+            for field in ("IP4.GATEWAY", "IP6.GATEWAY"):
+                out, _, rc = run(["nmcli", "-g", field, "connection", "show", ssid], timeout=5)
+                if rc == 0:
+                    for line in out.splitlines():
+                        value = line.strip().strip("|")
+                        if value and value not in ("--", "none"):
+                            return value, ssid
+        return None, ssid
+    gw = default_gateway()
+    return (gw, "active network") if gw else (None, "active network")
+
+
+def ping_test(network=None):
+    """Ping the gateway/IP for the selected network."""
     if not shutil.which("ping"):
         return False, "ping is not installed."
-    gateway = default_gateway()
-    if not gateway:
+    target, label = network_target(network)
+    if not target:
+        if network:
+            return False, f"No IP/gateway found for '{label}'. Connect to it first or select the connected network."
         return False, "No default gateway found; cannot test the local network."
-    out, err, rc = run(["ping", "-c", "4", "-W", "2", gateway], timeout=20)
+    out, err, rc = run(["ping", "-c", "4", "-W", "2", target], timeout=20)
     text = (out or err or "").strip()
     for line in text.splitlines():
         if "packets transmitted" in line or "received" in line:
-            return rc == 0, f"Gateway {gateway}: {line.strip()}"
-    return rc == 0, f"Gateway {gateway}: {(text.splitlines()[-1] if text else 'No result.')[:120]}"
+            return rc == 0, f"{label} ({target}): {line.strip()}"
+    return rc == 0, f"{label} ({target}): {(text.splitlines()[-1] if text else 'No result.')[:120]}"
 
 
-def traceroute_test():
-    """Trace the local route to the router gateway on the active network."""
-    gateway = default_gateway()
-    if not gateway:
+def traceroute_test(network=None):
+    """Trace the local route to the gateway/IP for the selected network."""
+    target, label = network_target(network)
+    if not target:
+        if network:
+            return False, f"No IP/gateway found for '{label}'. Connect to it first or select the connected network."
         return False, "No default gateway found; cannot trace the local network route."
     if shutil.which("traceroute"):
-        cmd = ["traceroute", "-n", "-m", "10", "-w", "2", gateway]
+        cmd = ["traceroute", "-n", "-m", "10", "-w", "2", target]
     elif shutil.which("tracepath"):
-        cmd = ["tracepath", "-n", "-m", "10", gateway]
+        cmd = ["tracepath", "-n", "-m", "10", target]
     else:
         return False, "traceroute is not installed."
     out, err, rc = run(cmd, timeout=40)
     text = (out or err or "").strip()
     lines = text.splitlines()
     if not lines:
-        return False, f"No traceroute result for gateway {gateway}."
+        return False, f"No traceroute result for {label} ({target})."
     hops = max(0, len(lines) - 1)
     last = lines[-1].strip()[:80]
-    return rc == 0, f"Route to gateway {gateway}: {hops} hops; last: {last}"
+    return rc == 0, f"Route to {label} ({target}): {hops} hops; last: {last}"
 
 
 def rename_interface(iface, new_name):
@@ -954,7 +982,7 @@ def tui(stdscr):
             attr = curses.A_REVERSE if i == selected else (curses.color_pair(1) if n["signal_percent"] >= 70 else curses.color_pair(2) if n["signal_percent"] >= 40 else curses.color_pair(3))
             safe_add(stdscr, row, 3, line, attr)
         safe_add(stdscr, h - 4, 2,
-                 "I tool inventory  A AI advisor  M monitor  D DNS  P ping  T trace  ? help  Q quit",
+                 "I tool inventory  A AI advisor  M monitor  D DNS  P ping selected  T trace selected  ? help  Q quit",
                  curses.A_DIM)
         safe_add(stdscr, h - 3, 2, message[:w - 4], curses.color_pair(4))
         safe_add(stdscr, h - 2, 2,
@@ -1043,10 +1071,12 @@ def tui(stdscr):
             ok, result = refresh_dns()
             message = ("DNS: " if ok else "DNS failed: ") + result
         elif key in (ord("p"), ord("P")):
-            ok, result = ping_test()
+            net = networks[selected] if networks and 0 <= selected < len(networks) else None
+            ok, result = ping_test(net)
             message = ("Ping OK: " if ok else "Ping failed: ") + result
         elif key in (ord("t"), ord("T")):
-            ok, result = traceroute_test()
+            net = networks[selected] if networks and 0 <= selected < len(networks) else None
+            ok, result = traceroute_test(net)
             message = ("Traceroute: " if ok else "Traceroute failed: ") + result
         elif key in (ord("n"), ord("N")):
             iface = wifi_device(config)
@@ -1118,8 +1148,8 @@ def tui(stdscr):
                 "+ / -         Raise or lower TX power (if supported)",
                 "M             Toggle monitor mode",
                 "D             Flush DNS cache",
-                "P             Ping 1.1.1.1",
-                "T             Traceroute to 1.1.1.1",
+                                 "P             Ping selected network gateway/IP",
+                 "T             Traceroute to selected network gateway/IP",
                 "N             Rename Wi-Fi interface",
                 "O             Restart NetworkManager",
                 "W             Restart wpa_supplicant",
@@ -1540,10 +1570,10 @@ def widget():
         threading.Thread(target=worker, daemon=True).start()
 
     def do_ping():
-        return ping_test()
+        return ping_test(selected_net.get("value"))
 
     def do_trace():
-        return traceroute_test()
+        return traceroute_test(selected_net.get("value"))
 
     def do_dns():
         run_action("DNS refresh", refresh_dns,
